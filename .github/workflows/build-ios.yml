@@ -6,6 +6,9 @@ on:
       - main
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-ios:
     name: Build iOS Unsigned IPA
@@ -18,20 +21,50 @@ jobs:
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
+          flutter-version: '3.47.0'
           channel: 'stable'
           cache: true
 
-      - name: Install dependencies
-        run: flutter pub get
+      - name: Read version metadata
+        id: meta
+        run: |
+          APP_VER="$(jq -r '.version' version.json)"
+          BUILD_NUM="$(jq -r '.build_number' version.json)"
+          echo "version=$APP_VER" >> "$GITHUB_OUTPUT"
+          echo "build_number=$BUILD_NUM" >> "$GITHUB_OUTPUT"
+          echo "tag=v${APP_VER}-build.${BUILD_NUM}" >> "$GITHUB_OUTPUT"
+
+      - name: Install Flutter dependencies & iOS artifacts
+        run: |
+          flutter pub get
+          flutter precache --ios
+
+      - name: Prepare iOS config & CocoaPods
+        run: |
+          flutter build ios --release --no-codesign --config-only || true
+          cd ios
+          pod install --repo-update
 
       - name: Build iOS (no codesign)
-        run: flutter build ios --release --no-codesign
+        env:
+          API_URL: ${{ vars.API_URL || 'https://geprek.vieguard.web.id/api' }}
+          APP_VER: ${{ steps.meta.outputs.version }}
+          BUILD_NUM: ${{ steps.meta.outputs.build_number }}
+        run: |
+          flutter build ios --release --no-codesign \
+            --build-name="$APP_VER" \
+            --build-number="$BUILD_NUM" \
+            --dart-define="API_URL=$API_URL" \
+            --dart-define="APP_VERSION=$APP_VER" \
+            --dart-define="APP_BUILD_NUMBER=$BUILD_NUM"
 
       - name: Package IPA
         run: |
+          rm -rf Payload PrekDuaDara-iOS.ipa
           mkdir -p Payload
           cp -r build/ios/iphoneos/Runner.app Payload/
           zip -r PrekDuaDara-iOS.ipa Payload
+          ls -lh PrekDuaDara-iOS.ipa
 
       - name: Upload iOS IPA Artifact
         uses: actions/upload-artifact@v4
@@ -39,3 +72,11 @@ jobs:
           name: PrekDuaDara-iOS
           path: PrekDuaDara-iOS.ipa
           retention-days: 30
+
+      - name: Attach IPA to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: PrekDuaDara v${{ steps.meta.outputs.version }} (Build ${{ steps.meta.outputs.build_number }})
+          generate_release_notes: true
+          files: PrekDuaDara-iOS.ipa
