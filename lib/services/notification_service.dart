@@ -22,8 +22,16 @@ class NotificationService {
       const AndroidInitializationSettings androidSettings =
           AndroidInitializationSettings('@mipmap/ic_launcher');
 
+      const DarwinInitializationSettings iosSettings =
+          DarwinInitializationSettings(
+        requestAlertPermission: true,
+        requestBadgePermission: true,
+        requestSoundPermission: true,
+      );
+
       const InitializationSettings initSettings = InitializationSettings(
         android: androidSettings,
+        iOS: iosSettings,
       );
 
       await _plugin.initialize(settings: initSettings);
@@ -95,8 +103,15 @@ class NotificationService {
         styleInformation: BigTextStyleInformation(body),
       );
 
+      const DarwinNotificationDetails iosDetails = DarwinNotificationDetails(
+        presentAlert: true,
+        presentBadge: true,
+        presentSound: true,
+      );
+
       final NotificationDetails details = NotificationDetails(
         android: androidDetails,
+        iOS: iosDetails,
       );
 
       // ID unik 32-bit berbasis timestamp agar riwayat notifikasi tidak saling menimpa
