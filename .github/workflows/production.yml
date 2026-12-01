@@ -1,0 +1,197 @@
+name: Production CI/CD
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*.*.*'
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Tag GitHub Release opsional (kosongkan untuk otomatis v<version>-build.<build_number>)'
+        required: false
+        type: string
+
+concurrency:
+  group: production-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: write
+
+jobs:
+  verify:
+    name: Version Gate & Quality Check
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      build_number: ${{ steps.meta.outputs.build_number }}
+      full_version: ${{ steps.meta.outputs.full_version }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.0'
+          channel: 'stable'
+          cache: true
+
+      - name: Validate version sync and bump rule
+        run: |
+          BASE_ARG=""
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE_ARG="--base-ref origin/${{ github.base_ref }}"
+          elif [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref }}" = "refs/heads/main" ] && [ "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ]; then
+            BASE_ARG="--base-ref ${{ github.event.before }}"
+          fi
+          dart run tool/version.dart check $BASE_ARG
+
+      - name: Read version metadata
+        id: meta
+        run: |
+          APP_VER="$(jq -r '.version' version.json)"
+          BUILD_NUM="$(jq -r '.build_number' version.json)"
+          echo "version=$APP_VER" >> "$GITHUB_OUTPUT"
+          echo "build_number=$BUILD_NUM" >> "$GITHUB_OUTPUT"
+          echo "full_version=${APP_VER}+${BUILD_NUM}" >> "$GITHUB_OUTPUT"
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze code
+        run: flutter analyze
+
+      - name: Run tests
+        run: flutter test
+
+  build-production:
+    name: Build & Release Production
+    needs: verify
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: 'gradle'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.0'
+          channel: 'stable'
+          cache: true
+
+      - name: Configure Android release signing
+        id: signing
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$STORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            echo "$KEYSTORE_B64" | base64 --decode > android/app/upload-keystore.jks
+            printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\nstoreFile=upload-keystore.jks\n' \
+              "$STORE_PASS" "$KEY_PASS" "$KEY_ALIAS" > android/key.properties
+            echo "mode=release" >> "$GITHUB_OUTPUT"
+            echo "Android release keystore dikonfigurasi dari GitHub Secrets."
+          else
+            echo "::warning::Secrets ANDROID_KEYSTORE_* belum lengkap; build APK/AAB memakai debug signing sementara."
+            echo "mode=debug" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build Production APK & AAB
+        env:
+          API_URL: ${{ vars.API_URL || 'https://geprek.vieguard.web.id/api' }}
+          APP_VER: ${{ needs.verify.outputs.version }}
+          BUILD_NUM: ${{ needs.verify.outputs.build_number }}
+        run: |
+          flutter build apk --release \
+            --build-name="$APP_VER" \
+            --build-number="$BUILD_NUM" \
+            --dart-define="API_URL=$API_URL" \
+            --dart-define="APP_VERSION=$APP_VER" \
+            --dart-define="APP_BUILD_NUMBER=$BUILD_NUM" \
+            --obfuscate \
+            --split-debug-info=build/symbols/apk
+
+          flutter build appbundle --release \
+            --build-name="$APP_VER" \
+            --build-number="$BUILD_NUM" \
+            --dart-define="API_URL=$API_URL" \
+            --dart-define="APP_VERSION=$APP_VER" \
+            --dart-define="APP_BUILD_NUMBER=$BUILD_NUM" \
+            --obfuscate \
+            --split-debug-info=build/symbols/aab
+
+      - name: Package release outputs
+        env:
+          APP_VER: ${{ needs.verify.outputs.version }}
+          BUILD_NUM: ${{ needs.verify.outputs.build_number }}
+        run: |
+          mkdir -p build/release-outputs
+          cp build/app/outputs/flutter-apk/app-release.apk "build/release-outputs/prekduadara-v${APP_VER}-build.${BUILD_NUM}.apk"
+          cp build/app/outputs/bundle/release/app-release.aab "build/release-outputs/prekduadara-v${APP_VER}-build.${BUILD_NUM}.aab"
+          tar -czf "build/release-outputs/prekduadara-v${APP_VER}-build.${BUILD_NUM}-symbols.tar.gz" -C build symbols
+
+      - name: Cleanup keystore files
+        if: always()
+        run: rm -f android/key.properties android/app/upload-keystore.jks
+
+      - name: Upload Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: prekduadara-v${{ needs.verify.outputs.version }}-build.${{ needs.verify.outputs.build_number }}
+          path: build/release-outputs/
+          retention-days: 30
+
+      - name: Resolve Release Tag
+        id: release_meta
+        env:
+          INPUT_TAG: ${{ inputs.release_tag }}
+          APP_VER: ${{ needs.verify.outputs.version }}
+          BUILD_NUM: ${{ needs.verify.outputs.build_number }}
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            echo "tag=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
+          elif [ -n "$INPUT_TAG" ]; then
+            echo "tag=$INPUT_TAG" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=v${APP_VER}-build.${BUILD_NUM}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish GitHub Release
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.release_meta.outputs.tag }}
+          name: PrekDuaDara v${{ needs.verify.outputs.version }} (Build ${{ needs.verify.outputs.build_number }})
+          generate_release_notes: true
+          body: |
+            Build production otomatis PrekDuaDara POS Mobile.
+            - **Versi**: `v${{ needs.verify.outputs.version }}` (Build `${{ needs.verify.outputs.build_number }}`)
+            - **Backend API**: `${{ vars.API_URL || 'https://geprek.vieguard.web.id/api' }}`
+            - **Signing**: `${{ steps.signing.outputs.mode }}`
+          files: |
+            build/release-outputs/*.apk
+            build/release-outputs/*.aab
+            build/release-outputs/*.tar.gz

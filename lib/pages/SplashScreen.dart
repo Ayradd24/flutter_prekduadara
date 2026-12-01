@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../config/app_version.dart';
 import 'Login.dart';
 
 class SplashScreen extends StatefulWidget {
@@ -14,6 +15,7 @@ class _SplashScreenState extends State<SplashScreen>
   late AnimationController _controller;
   late Animation<double> _scaleAnimation;
   late Animation<double> _fadeAnimation;
+  Timer? _navigationTimer;
 
   @override
   void initState() {
@@ -45,25 +47,28 @@ class _SplashScreenState extends State<SplashScreen>
 
   @override
   void dispose() {
+    _navigationTimer?.cancel();
     _controller.dispose();
     super.dispose();
   }
 
-  Future<void> _handleNavigation() async {
+  void _handleNavigation() {
     // Tahan splash screen selama 2.5 detik
-    await Future.delayed(const Duration(milliseconds: 2500));
-    if (!mounted) return;
+    _navigationTimer = Timer(const Duration(milliseconds: 2500), () {
+      if (!mounted) return;
 
-    // Selalu masuk ke Halaman Login Kasir terlebih dahulu setelah splash
-    Navigator.of(context).pushReplacement(
-      PageRouteBuilder(
-        transitionDuration: const Duration(milliseconds: 600),
-        pageBuilder: (context, animation, secondaryAnimation) => const LoginPage(),
-        transitionsBuilder: (context, animation, secondaryAnimation, child) {
-          return FadeTransition(opacity: animation, child: child);
-        },
-      ),
-    );
+      // Selalu masuk ke Halaman Login Kasir terlebih dahulu setelah splash
+      Navigator.of(context).pushReplacement(
+        PageRouteBuilder(
+          transitionDuration: const Duration(milliseconds: 600),
+          pageBuilder: (context, animation, secondaryAnimation) =>
+              const LoginPage(),
+          transitionsBuilder: (context, animation, secondaryAnimation, child) {
+            return FadeTransition(opacity: animation, child: child);
+          },
+        ),
+      );
+    });
   }
 
   @override
@@ -177,9 +182,9 @@ class _SplashScreenState extends State<SplashScreen>
                     ),
                   ),
                   const SizedBox(height: 16),
-                  const Text(
-                    'PrekDuaDara POS Mobile • v1.0.0',
-                    style: TextStyle(
+                  Text(
+                    'PrekDuaDara POS Mobile • v${AppVersion.version}',
+                    style: const TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w500,
                       letterSpacing: 0.8,

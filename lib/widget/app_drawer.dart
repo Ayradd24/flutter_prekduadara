@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../config/app_version.dart';
 import '../services/api_service.dart';
 import '../services/order_state_service.dart';
 import '../services/secure_storage_service.dart';
@@ -58,7 +59,7 @@ class AppDrawer extends StatelessWidget {
 
             // 2. Konten Menu Drawer
             Padding(
-              padding: const EdgeInsets.only(left: 32, right: 20, top: 36, bottom: 32),
+              padding: const EdgeInsets.only(left: 32, right: 20, top: 36, bottom: 20),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
@@ -175,6 +176,19 @@ class AppDrawer extends StatelessWidget {
                     onTap: () {
                       _showConfirmCloseShiftDialog(context);
                     },
+                  ),
+                  const SizedBox(height: 14),
+
+                  // Informasi versi aplikasi saat ini
+                  Text(
+                    'PrekDuaDara • ${AppVersion.display}',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.4,
+                      color: Colors.white.withValues(alpha: 0.75),
+                    ),
                   ),
                 ],
               ),

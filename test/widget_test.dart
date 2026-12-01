@@ -1,13 +1,47 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prekduadara/config/app_version.dart';
 import 'package:prekduadara/main.dart';
+import 'package:prekduadara/widget/app_drawer.dart';
 
 void main() {
-  testWidgets('LoginPage loads properly', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
+  testWidgets('SplashScreen displays brand and active app version', (
+    WidgetTester tester,
+  ) async {
     await tester.pumpWidget(const MyApp());
 
-    // Verify that brand title exists.
-    expect(find.text('PrekDuaDara'), findsOneWidget);
-    expect(find.text('MULAI SHIFT'), findsOneWidget);
+    expect(find.text('PREK DUA DARA'), findsOneWidget);
+    expect(
+      find.text('PrekDuaDara POS Mobile • v${AppVersion.version}'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('AppDrawer displays current app version on Beranda', (
+    WidgetTester tester,
+  ) async {
+    final scaffoldKey = GlobalKey<ScaffoldState>();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          key: scaffoldKey,
+          endDrawer: const AppDrawer(
+            currentPage: 'beranda',
+            currentKasir: 'Rian',
+            currentShift: 'Shift Pagi',
+          ),
+          body: const SizedBox.shrink(),
+        ),
+      ),
+    );
+
+    scaffoldKey.currentState!.openEndDrawer();
+    await tester.pumpAndSettle();
+
+    expect(find.text('BERANDA'), findsOneWidget);
+    expect(find.text('LOG TRANSAKSI'), findsOneWidget);
+    expect(find.text('TUTUP SHIFT'), findsOneWidget);
+    expect(find.text('PrekDuaDara • ${AppVersion.display}'), findsOneWidget);
   });
 }
