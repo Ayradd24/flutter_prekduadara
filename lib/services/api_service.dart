@@ -4,20 +4,39 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 class ApiService {
-  // Daftar kandidat endpoint backend statis:
-  // 1. 127.0.0.1:5000 (Untuk USB adb reverse HP fisik Android, Windows Desktop, dan Chrome - bebas DNS lookup error)
-  // 2. IP Wi-Fi Laptop aktif (untuk koneksi HP nirkabel / tanpa kabel USB)
-  // 3. localhost:5000
+  static const String _configuredApiUrl = String.fromEnvironment(
+    'API_URL',
+    defaultValue: 'https://geprek.vieguard.web.id/api',
+  );
+
+  static String _normalizeApiBaseUrl(String rawUrl) {
+    final trimmed = rawUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    if (trimmed.isEmpty) return '';
+    return trimmed.endsWith('/api') ? trimmed : '$trimmed/api';
+  }
+
+  static List<String> _buildStaticCandidates() {
+    final configured = _normalizeApiBaseUrl(_configuredApiUrl);
+    return <String>{
+      if (configured.isNotEmpty) configured,
+      'https://geprek.vieguard.web.id/api',
+      'http://127.0.0.1:5000/api',
+      'http://192.168.10.120:5000/api',
+      'http://10.200.178.25:5000/api',
+      'http://10.112.21.148:5000/api',
+      'http://10.196.72.148:5000/api',
+      'http://10.0.2.2:5000/api',
+      'http://localhost:5000/api',
+    }.toList();
+  }
+
+  // Daftar kandidat endpoint backend statis (urutan prioritas):
+  // 1. Server produksi HTTPS (atau override via --dart-define=API_URL=...)
+  // 2. 127.0.0.1:5000 (Untuk USB adb reverse HP fisik Android, Windows Desktop, dan Chrome - bebas DNS lookup error)
+  // 3. IP Wi-Fi Laptop aktif (untuk koneksi HP nirkabel / tanpa kabel USB)
   // 4. 10.0.2.2:5000 (Untuk Android Emulator)
-  static final List<String> _staticCandidates = [
-    'http://127.0.0.1:5000/api',
-    'http://192.168.10.120:5000/api',
-    'http://10.200.178.25:5000/api',
-    'http://10.112.21.148:5000/api',
-    'http://10.196.72.148:5000/api',
-    'http://10.0.2.2:5000/api',
-    'http://localhost:5000/api',
-  ];
+  // 5. localhost:5000
+  static final List<String> _staticCandidates = _buildStaticCandidates();
 
   static String? _workingBaseUrl;
 
@@ -36,34 +55,42 @@ class ApiService {
     return '$origin$cleanPath';
   }
 
+  /// Cek apakah sebuah kandidat base URL merespons valid pada endpoint publik /products
+  static Future<bool> _isBackendReachable(String apiBaseUrl) async {
+    final timeout = apiBaseUrl.startsWith('https://')
+        ? const Duration(seconds: 3)
+        : const Duration(milliseconds: 1200);
+    try {
+      final res = await http
+          .get(Uri.parse('$apiBaseUrl/products'))
+          .timeout(timeout);
+      if (res.statusCode != 200) return false;
+      final decoded = jsonDecode(res.body);
+      return decoded is Map && decoded['success'] == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Dapatkan base URL yang aktif.
-  /// Otomatis mendeteksi IP backend di jaringan Wi-Fi manapun.
+  /// Memprioritaskan server online HTTPS, lalu fallback ke IP lokal/Wi-Fi.
   static Future<String> getBaseUrl() async {
     // 1. Cek apakah URL yang di-cache masih aktif
     if (_workingBaseUrl != null) {
-      try {
-        final res = await http
-            .get(Uri.parse('$_workingBaseUrl/transactions'))
-            .timeout(const Duration(milliseconds: 1200));
-        if (res.statusCode == 200) return _workingBaseUrl!;
-      } catch (_) {
-        debugPrint('⚠️ Cached URL $_workingBaseUrl tidak responsif, mencari ulang...');
-        _workingBaseUrl = null;
+      if (await _isBackendReachable(_workingBaseUrl!)) {
+        return _workingBaseUrl!;
       }
+      debugPrint('⚠️ Cached URL $_workingBaseUrl tidak responsif, mencari ulang...');
+      _workingBaseUrl = null;
     }
 
-    // 2. Coba kandidat statis (localhost / emulator)
+    // 2. Coba kandidat statis (server produksi HTTPS -> localhost / emulator)
     for (final candidate in _staticCandidates) {
-      try {
-        final res = await http
-            .get(Uri.parse('$candidate/transactions'))
-            .timeout(const Duration(milliseconds: 1200));
-        if (res.statusCode == 200) {
-          _workingBaseUrl = candidate;
-          debugPrint('✅ ApiService terhubung ke: $candidate');
-          return candidate;
-        }
-      } catch (_) {}
+      if (await _isBackendReachable(candidate)) {
+        _workingBaseUrl = candidate;
+        debugPrint('✅ ApiService terhubung ke: $candidate');
+        return candidate;
+      }
     }
 
     // 3. Auto-discovery: scan subnet Wi-Fi untuk menemukan backend
@@ -127,14 +154,9 @@ class ApiService {
         for (var ip in openHosts) {
           if (ip == null) continue;
           final url = 'http://$ip:5000/api';
-          try {
-            final res = await http
-                .get(Uri.parse('$url/transactions'))
-                .timeout(const Duration(milliseconds: 1500));
-            if (res.statusCode == 200) {
-              return url;
-            }
-          } catch (_) {}
+          if (await _isBackendReachable(url)) {
+            return url;
+          }
         }
       }
     } catch (e) {
@@ -494,13 +516,7 @@ class ApiService {
   /// Cek koneksi ke server backend
   static Future<bool> cekKoneksi() async {
     final activeBase = await getBaseUrl();
-    try {
-      final url = Uri.parse('$activeBase/transactions');
-      final response = await http.get(url).timeout(const Duration(seconds: 3));
-      return response.statusCode == 200;
-    } catch (_) {
-      return false;
-    }
+    return _isBackendReachable(activeBase);
   }
 }
 
