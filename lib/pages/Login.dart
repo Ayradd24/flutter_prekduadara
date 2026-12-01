@@ -24,6 +24,7 @@ class _LoginPageState extends State<LoginPage> {
   String? _currentKasirId;
 
   List<KasirModel> _cashiers = [];
+  bool _isStartingShift = false;
 
   @override
   void initState() {
@@ -106,6 +107,81 @@ class _LoginPageState extends State<LoginPage> {
       _currentShift = k.shiftName;
       _currentShiftTime = k.shiftHours;
     });
+  }
+
+  Future<void> _handleMulaiShift() async {
+    if (_isStartingShift) return;
+
+    if (_currentKasir == 'Pilih Kasir') {
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Row(
+            children: [
+              Icon(
+                Icons.warning_amber_rounded,
+                color: Colors.white,
+                size: 22,
+              ),
+              SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Pilih kasir terlebih dahulu!',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          backgroundColor: const Color(0xFFDC2626),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 2),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
+        ),
+      );
+      return;
+    }
+
+    setState(() => _isStartingShift = true);
+
+    try {
+      // Simpan sesi kasir aktif ke SecureStorage & SharedPreferences
+      await SecureStorageService().saveSession(
+        kasir: _currentKasir,
+        shift: _currentShift,
+      );
+      await SettingsService.setLastKasir(_currentKasir);
+
+      // Sinkronkan status live ke server agar tampil "Aktif Melayani" (non-blocking bila offline)
+      try {
+        await ApiService.loginKasir(_currentKasir).timeout(
+          const Duration(seconds: 6),
+          onTimeout: () => false,
+        );
+      } catch (e) {
+        debugPrint('Sinkronisasi loginKasir dilewati: $e');
+      }
+
+      if (!mounted) return;
+
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(
+          builder: (context) => BerandaPage(
+            currentKasir: _currentKasir,
+            currentShift: _currentShift,
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isStartingShift = false);
+      }
+    }
   }
 
   String _getFormattedDate() {
@@ -546,63 +622,7 @@ class _LoginPageState extends State<LoginPage> {
 
                   // 5. Button "MULAI SHIFT"
                   ElevatedButton(
-                    onPressed: () async {
-                      if (_currentKasir == 'Pilih Kasir') {
-                        ScaffoldMessenger.of(context).hideCurrentSnackBar();
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: const Row(
-                              children: [
-                                Icon(
-                                  Icons.warning_amber_rounded,
-                                  color: Colors.white,
-                                  size: 22,
-                                ),
-                                SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    'Pilih kasir terlebih dahulu!',
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w600,
-                                      color: Colors.white,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            backgroundColor: const Color(0xFFDC2626),
-                            behavior: SnackBarBehavior.floating,
-                            duration: const Duration(seconds: 2),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                          ),
-                        );
-                        return;
-                      }
-
-                      final navigator = Navigator.of(context);
-
-                      // Simpan sesi kasir aktif ke SecureStorage & SharedPreferences
-                      await SecureStorageService().saveSession(
-                        kasir: _currentKasir,
-                        shift: _currentShift,
-                      );
-                      await SettingsService.setLastKasir(_currentKasir);
-
-                      // Sinkronkan status live ke MariaDB agar di web langsung tampil "Aktif Melayani"
-                      await ApiService.loginKasir(_currentKasir);
-
-                      navigator.pushReplacement(
-                        MaterialPageRoute(
-                          builder: (context) => BerandaPage(
-                            currentKasir: _currentKasir,
-                            currentShift: _currentShift,
-                          ),
-                        ),
-                      );
-                    },
+                    onPressed: _isStartingShift ? null : _handleMulaiShift,
                     style: ElevatedButton.styleFrom(
                       backgroundColor: darkGreen,
                       foregroundColor: Colors.white,
@@ -613,25 +633,48 @@ class _LoginPageState extends State<LoginPage> {
                         borderRadius: BorderRadius.circular(14),
                       ),
                     ),
-                    child: const Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Text(
-                          'MULAI SHIFT',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 0.8,
+                    child: _isStartingShift
+                        ? const Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.2,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              SizedBox(width: 10),
+                              Text(
+                                'MEMULAI SHIFT...',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.8,
+                                ),
+                              ),
+                            ],
+                          )
+                        : const Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                'MULAI SHIFT',
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 0.8,
+                                ),
+                              ),
+                              SizedBox(width: 8),
+                              Icon(
+                                Icons.arrow_forward_rounded,
+                                size: 20,
+                                color: Colors.white,
+                              ),
+                            ],
                           ),
-                        ),
-                        SizedBox(width: 8),
-                        Icon(
-                          Icons.arrow_forward_rounded,
-                          size: 20,
-                          color: Colors.white,
-                        ),
-                      ],
-                    ),
                   ),
 
                   const SizedBox(height: 12),

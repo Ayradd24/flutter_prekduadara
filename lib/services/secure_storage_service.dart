@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 class SecureStorageService {
@@ -8,41 +9,68 @@ class SecureStorageService {
   static const _keyCurrentKasir = 'current_kasir';
   static const _keyCurrentShift = 'current_shift';
 
+  Future<void> _writeSafe(String key, String value) async {
+    try {
+      await _storage.write(key: key, value: value);
+    } catch (e) {
+      debugPrint('SecureStorage write error ($key): $e');
+      try {
+        // Pulihkan jika kunci keystore Android korup pasca-reinstall / update APK
+        await _storage.deleteAll();
+        await _storage.write(key: key, value: value);
+      } catch (retryError) {
+        debugPrint('SecureStorage write retry failed ($key): $retryError');
+      }
+    }
+  }
+
+  Future<String?> _readSafe(String key) async {
+    try {
+      return await _storage.read(key: key);
+    } catch (e) {
+      debugPrint('SecureStorage read error ($key): $e');
+      return null;
+    }
+  }
+
   // Menyimpan Token Login dengan aman dan terenkripsi
   Future<void> saveAuthToken(String token) async {
-    await _storage.write(key: _keyAuthToken, value: token);
+    await _writeSafe(_keyAuthToken, token);
   }
 
   // Membaca Token Login yang tersimpan
   Future<String?> getAuthToken() async {
-    return await _storage.read(key: _keyAuthToken);
+    return _readSafe(_keyAuthToken);
   }
 
   // Menyimpan info sesi kasir aktif
   Future<void> saveSession({required String kasir, required String shift}) async {
-    await _storage.write(key: _keyCurrentKasir, value: kasir);
-    await _storage.write(key: _keyCurrentShift, value: shift);
-    await _storage.write(
-      key: _keyAuthToken,
-      value: 'token_${kasir.toLowerCase()}_${DateTime.now().millisecondsSinceEpoch}',
+    await _writeSafe(_keyCurrentKasir, kasir);
+    await _writeSafe(_keyCurrentShift, shift);
+    await _writeSafe(
+      _keyAuthToken,
+      'token_${kasir.toLowerCase()}_${DateTime.now().millisecondsSinceEpoch}',
     );
   }
 
   // Membaca kasir aktif
   Future<String?> getCurrentKasir() async {
-    return await _storage.read(key: _keyCurrentKasir);
+    return _readSafe(_keyCurrentKasir);
   }
 
   // Membaca shift aktif
   Future<String?> getCurrentShift() async {
-    return await _storage.read(key: _keyCurrentShift);
+    return _readSafe(_keyCurrentShift);
   }
 
   // Menghapus Sesi/Token saat kasir menutup shift / logout
   Future<void> deleteAuthToken() async {
-    await _storage.delete(key: _keyAuthToken);
-    await _storage.delete(key: _keyCurrentKasir);
-    await _storage.delete(key: _keyCurrentShift);
+    try {
+      await _storage.delete(key: _keyAuthToken);
+      await _storage.delete(key: _keyCurrentKasir);
+      await _storage.delete(key: _keyCurrentShift);
+    } catch (e) {
+      debugPrint('SecureStorage delete error: $e');
+    }
   }
 }
-
