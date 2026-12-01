@@ -17,7 +17,7 @@ void main() {
     );
   });
 
-  testWidgets('AppDrawer displays current app version on Beranda', (
+  testWidgets('AppDrawer renders menu buttons without version footer', (
     WidgetTester tester,
   ) async {
     final scaffoldKey = GlobalKey<ScaffoldState>();
@@ -42,6 +42,6 @@ void main() {
     expect(find.text('BERANDA'), findsOneWidget);
     expect(find.text('LOG TRANSAKSI'), findsOneWidget);
     expect(find.text('TUTUP SHIFT'), findsOneWidget);
-    expect(find.text('PrekDuaDara • ${AppVersion.display}'), findsOneWidget);
+    expect(find.text('PrekDuaDara • ${AppVersion.display}'), findsNothing);
   });
 }

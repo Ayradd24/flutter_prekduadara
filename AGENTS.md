@@ -12,4 +12,4 @@
      - `dart run tool/version.dart build` (hanya naikkan `build_number` / `versionCode`)
    - Pastikan `version.json`, `pubspec.yaml`, dan `lib/config/app_version.dart` ikut ter-commit dan lulus pengecekan:
      - `dart run tool/version.dart check --base-ref origin/main`
-4. Perubahan versi otomatis tampil di `AppDrawer` (`lib/widget/app_drawer.dart`) dan `SplashScreen` (`lib/pages/SplashScreen.dart`) serta dipakai oleh workflow CI/CD `.github/workflows/production.yml`.
+4. Perubahan versi otomatis tampil di `SplashScreen` (`lib/pages/SplashScreen.dart`) serta dipakai oleh workflow CI/CD `.github/workflows/production.yml`.
