@@ -10,9 +10,9 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     fi
 
     if [ "$remote_sha" = "$ZERO_SHA" ]; then
-      dart run tool/version.dart check
+      dart tool/version.dart check
     else
-      dart run tool/version.dart check --base-ref "$remote_sha"
+      dart tool/version.dart check --base-ref "$remote_sha"
     fi
   fi
 done

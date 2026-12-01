@@ -53,7 +53,7 @@ jobs:
           elif [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref }}" = "refs/heads/main" ] && [ "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ]; then
             BASE_ARG="--base-ref ${{ github.event.before }}"
           fi
-          dart run tool/version.dart check $BASE_ARG
+          dart tool/version.dart check $BASE_ARG
 
       - name: Read version metadata
         id: meta
@@ -71,7 +71,7 @@ jobs:
         run: flutter analyze --no-fatal-infos --fatal-warnings
 
       - name: Run tests
-        run: flutter test
+        run: flutter test || (rm -rf .dart_tool/hooks_runner && flutter test)
 
   build-production:
     name: Build & Release Production
