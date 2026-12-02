@@ -55,6 +55,18 @@ class NotificationService {
         await androidImplementation.createNotificationChannel(channel);
       }
 
+      final IOSFlutterLocalNotificationsPlugin? iosImplementation =
+          _plugin.resolvePlatformSpecificImplementation<
+              IOSFlutterLocalNotificationsPlugin>();
+
+      if (iosImplementation != null) {
+        await iosImplementation.requestPermissions(
+          alert: true,
+          badge: true,
+          sound: true,
+        );
+      }
+
       _isInitialized = true;
     } catch (e) {
       debugPrint('Gagal inisialisasi NotificationService: $e');
@@ -106,7 +118,9 @@ class NotificationService {
       const DarwinNotificationDetails iosDetails = DarwinNotificationDetails(
         presentAlert: true,
         presentBadge: true,
+        presentBanner: true,
         presentSound: true,
+        presentList: true,
       );
 
       final NotificationDetails details = NotificationDetails(
