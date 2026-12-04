@@ -6,7 +6,7 @@ import 'package:http/http.dart' as http;
 class ApiService {
   static const String _configuredApiUrl = String.fromEnvironment(
     'API_URL',
-    defaultValue: 'http://192.168.100.53:5000/api',
+    defaultValue: 'https://geprek.vieguard.web.id/api',
   );
 
   static String _normalizeApiBaseUrl(String rawUrl) {
@@ -19,11 +19,11 @@ class ApiService {
     final configured = _normalizeApiBaseUrl(_configuredApiUrl);
     return <String>{
       if (configured.isNotEmpty) configured,
-      'http://192.168.100.53:5000/api',
+      'https://geprek.vieguard.web.id/api',
       'http://127.0.0.1:5000/api',
+      'http://192.168.100.53:5000/api',
       'http://10.0.2.2:5000/api',
       'http://localhost:5000/api',
-      'https://geprek.vieguard.web.id/api',
     }.toList();
   }
 
