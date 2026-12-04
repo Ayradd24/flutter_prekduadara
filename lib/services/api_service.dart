@@ -6,7 +6,7 @@ import 'package:http/http.dart' as http;
 class ApiService {
   static const String _configuredApiUrl = String.fromEnvironment(
     'API_URL',
-    defaultValue: 'https://geprek.vieguard.web.id/api',
+    defaultValue: 'http://192.168.100.53:5000/api',
   );
 
   static String _normalizeApiBaseUrl(String rawUrl) {
@@ -19,14 +19,11 @@ class ApiService {
     final configured = _normalizeApiBaseUrl(_configuredApiUrl);
     return <String>{
       if (configured.isNotEmpty) configured,
-      'https://geprek.vieguard.web.id/api',
+      'http://192.168.100.53:5000/api',
       'http://127.0.0.1:5000/api',
-      'http://192.168.10.120:5000/api',
-      'http://10.200.178.25:5000/api',
-      'http://10.112.21.148:5000/api',
-      'http://10.196.72.148:5000/api',
       'http://10.0.2.2:5000/api',
       'http://localhost:5000/api',
+      'https://geprek.vieguard.web.id/api',
     }.toList();
   }
 
@@ -185,6 +182,11 @@ class ApiService {
     required int total,
     required String paymentMethod,
     String? cashier,
+    String orderType = 'dine_in',
+    int? subtotal,
+    int packagingFee = 0,
+    int roundingAmount = 0,
+    String? notes,
     int? cashReceived,
     int? changeAmount,
     required List<Map<String, dynamic>> items,
@@ -194,6 +196,16 @@ class ApiService {
     String lastError = 'Koneksi ke backend gagal';
 
     final isQris = paymentMethod.toUpperCase().contains('QRIS');
+    final String normalizedOrderType =
+        orderType.toLowerCase().trim() == 'takeaway' ? 'takeaway' : 'dine_in';
+    final int effectivePackagingFee =
+        normalizedOrderType == 'takeaway' && packagingFee > 0 ? packagingFee : 0;
+    final int effectiveRoundingAmount = isQris ? 0 : roundingAmount;
+    final int effectiveSubtotal = subtotal ??
+        (total - effectivePackagingFee - effectiveRoundingAmount).clamp(0, total);
+    final String? cleanNotes =
+        (notes != null && notes.trim().isNotEmpty) ? notes.trim() : null;
+
     final int effectiveCashReceived = isQris ? total : (cashReceived ?? total);
     final int effectiveChangeAmount = isQris
         ? 0
@@ -203,12 +215,18 @@ class ApiService {
     try {
       final url = Uri.parse('$activeBase/transactions');
       final Map<String, dynamic> bodyMap = {
+        'order_type': normalizedOrderType,
+        'subtotal': effectiveSubtotal,
+        'packaging_fee': effectivePackagingFee,
+        'rounding_amount': effectiveRoundingAmount,
+        'total_amount': total,
         'total': total,
         'paymentMethod': paymentMethod,
         'cashier': cashier ?? 'Kasir Prek Dua Dara',
         'cash_received': effectiveCashReceived,
         'amount_paid': effectiveCashReceived,
         'change_amount': effectiveChangeAmount,
+        'notes': cleanNotes,
         'items': items,
       };
       if (cashReceived != null) {
@@ -513,10 +531,149 @@ class ApiService {
     return true;
   }
 
+  static StoreSettingsConfig? _cachedStoreSettings;
+
+  /// Ambil konfigurasi toko (tarif biaya bungkus, aturan pembulatan, info struk) dari /api/settings.
+  /// Menggunakan nilai default (Rp 2.000/porsi & kelipatan Rp 500 terdekat) jika offline/belum tersedia.
+  static Future<StoreSettingsConfig> ambilPengaturanToko({
+    bool forceRefresh = false,
+  }) async {
+    if (!forceRefresh && _cachedStoreSettings != null) {
+      return _cachedStoreSettings!;
+    }
+
+    final activeBase = await getBaseUrl();
+    try {
+      final url = Uri.parse('$activeBase/settings');
+      final response = await http.get(url).timeout(const Duration(seconds: 4));
+
+      if (response.statusCode == 200) {
+        final json = jsonDecode(response.body);
+        if (json is Map && json['success'] == true && json['data'] is Map) {
+          final parsed = StoreSettingsConfig.fromJson(
+            Map<String, dynamic>.from(json['data'] as Map),
+          );
+          _cachedStoreSettings = parsed;
+          debugPrint(
+            '✅ Ambil pengaturan toko sukses: bungkus=Rp ${parsed.packagingFeePerPortion}, pembulatan=${parsed.aturanPembulatan} (step=${parsed.roundingStep})',
+          );
+          return parsed;
+        }
+      }
+    } catch (e) {
+      debugPrint('⚠️ Gagal ambil pengaturan toko (pakai default): $e');
+    }
+
+    return _cachedStoreSettings ?? const StoreSettingsConfig();
+  }
+
   /// Cek koneksi ke server backend
   static Future<bool> cekKoneksi() async {
     final activeBase = await getBaseUrl();
     return _isBackendReachable(activeBase);
+  }
+}
+
+/// Model konfigurasi toko dari endpoint /api/settings (dengan fallback default offline)
+class StoreSettingsConfig {
+  final String namaWarung;
+  final String slogan;
+  final String alamat;
+  final int packagingFeePerPortion;
+  final String aturanPembulatan;
+  final int roundingStep;
+  final String roundingMode; // 'nearest' | 'up' | 'down' | 'none'
+  final String pesanFooter;
+
+  const StoreSettingsConfig({
+    this.namaWarung = 'PREK DUA DARA',
+    this.slogan = 'Spesial Ayam Geprek & Geprek Bakar',
+    this.alamat = '',
+    this.packagingFeePerPortion = 2000,
+    this.aturanPembulatan = 'Kelipatan Rp 500 terdekat',
+    this.roundingStep = 500,
+    this.roundingMode = 'nearest',
+    this.pesanFooter = '',
+  });
+
+  factory StoreSettingsConfig.fromJson(Map<String, dynamic> json) {
+    final rawBiaya =
+        (json['biayaKemasan'] ?? json['biaya_kemasan'] ?? '2000').toString();
+    final cleanedBiaya = rawBiaya.replaceAll(RegExp(r'[^0-9]'), '');
+    final parsedBiaya = int.tryParse(cleanedBiaya) ?? 2000;
+
+    final rawAturan =
+        (json['aturanPembulatan'] ??
+                json['aturan_pembulatan'] ??
+                'Kelipatan Rp 500 terdekat')
+            .toString()
+            .trim();
+    final lowerAturan = rawAturan.toLowerCase();
+
+    int parsedStep = 500;
+    String parsedMode = 'nearest';
+    if (lowerAturan.contains('tanpa') ||
+        lowerAturan.contains('tidak') ||
+        lowerAturan.contains('nonaktif') ||
+        lowerAturan.contains('none') ||
+        lowerAturan == '0') {
+      parsedStep = 0;
+      parsedMode = 'none';
+    } else {
+      final numMatch = RegExp(r'(\d[\d.]*)').firstMatch(rawAturan);
+      if (numMatch != null) {
+        final digits = numMatch.group(1)!.replaceAll('.', '');
+        final val = int.tryParse(digits);
+        if (val != null && val > 0) {
+          parsedStep = val;
+        }
+      }
+      if (lowerAturan.contains('atas') || lowerAturan.contains('up')) {
+        parsedMode = 'up';
+      } else if (lowerAturan.contains('bawah') || lowerAturan.contains('down')) {
+        parsedMode = 'down';
+      } else {
+        parsedMode = 'nearest';
+      }
+    }
+
+    final rawNama = (json['namaWarung'] ?? json['nama_warung'] ?? '').toString().trim();
+
+    return StoreSettingsConfig(
+      namaWarung: rawNama.isNotEmpty ? rawNama : 'PREK DUA DARA',
+      slogan: (json['slogan'] ?? 'Spesial Ayam Geprek & Geprek Bakar').toString().trim(),
+      alamat: (json['alamat'] ?? '').toString().trim(),
+      packagingFeePerPortion: parsedBiaya >= 0 ? parsedBiaya : 2000,
+      aturanPembulatan:
+          rawAturan.isNotEmpty ? rawAturan : 'Kelipatan Rp 500 terdekat',
+      roundingStep: parsedStep,
+      roundingMode: parsedMode,
+      pesanFooter: (json['pesanFooter'] ?? json['pesan_footer'] ?? '').toString().trim(),
+    );
+  }
+
+  /// Hitung selisih pembulatan untuk pembayaran tunai berdasarkan aturan toko.
+  /// Mengembalikan 0 jika non-tunai (QRIS) atau aturan pembulatan nonaktif.
+  int calculateCashRounding(int baseAmount, {required bool isCash}) {
+    if (!isCash || baseAmount <= 0 || roundingStep <= 0 || roundingMode == 'none') {
+      return 0;
+    }
+
+    int rounded;
+    switch (roundingMode) {
+      case 'up':
+        rounded = ((baseAmount + roundingStep - 1) ~/ roundingStep) * roundingStep;
+        break;
+      case 'down':
+        rounded = (baseAmount ~/ roundingStep) * roundingStep;
+        break;
+      case 'nearest':
+      default:
+        rounded = ((baseAmount / roundingStep).round()) * roundingStep;
+        break;
+    }
+
+    return rounded - baseAmount;
   }
 }
 

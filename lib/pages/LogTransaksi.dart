@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../services/api_service.dart';
 import '../services/order_state_service.dart';
+import '../services/receipt_service.dart';
 import '../services/secure_storage_service.dart';
 import '../services/settings_service.dart';
 import '../widget/app_drawer.dart';
@@ -40,11 +41,15 @@ class TransactionItem {
   final String items;
   final String paymentMethod;
   final String cashier;
+  final String orderType; // 'dine_in' | 'takeaway'
   final int totalAmount;
   final int subtotal;
+  final int packagingFee;
+  final int roundingAmount;
   final int tax;
   final int cashReceived;
   final int change;
+  final String? notes;
   final List<TransactionItemDetail> details;
   final bool isToday;
   final bool isCurrentShift;
@@ -57,16 +62,24 @@ class TransactionItem {
     required this.items,
     required this.paymentMethod,
     required this.cashier,
+    this.orderType = 'dine_in',
     required this.totalAmount,
     required this.subtotal,
+    this.packagingFee = 0,
+    this.roundingAmount = 0,
     required this.tax,
     this.cashReceived = 0,
     this.change = 0,
+    this.notes,
     required this.details,
     this.isToday = true,
     this.isCurrentShift = true,
     this.date,
   });
+
+  bool get isTakeaway => orderType == 'takeaway';
+  String get orderTypeLabel => isTakeaway ? 'Takeaway' : 'Dine-In';
+  bool get hasNotes => notes != null && notes!.trim().isNotEmpty;
 }
 
 class LogTransaksiPage extends StatefulWidget {
@@ -92,6 +105,7 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
 
   List<TransactionItem> _transactions = [];
   bool _isLoading = true;
+  StoreSettingsConfig _storeSettings = const StoreSettingsConfig();
 
   // Stats Saat Ini (shift aktif saat ini)
   int _shiftOmset = 0;
@@ -123,6 +137,9 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
     super.initState();
     SettingsService.getLastKasir().then((k) {
       if (k != null && mounted) setState(() => _savedKasir = k);
+    });
+    ApiService.ambilPengaturanToko().then((cfg) {
+      if (mounted) setState(() => _storeSettings = cfg);
     });
     _fetchTransactions();
     _refreshTimer = Timer.periodic(const Duration(seconds: 8), (_) {
@@ -317,12 +334,50 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
               parseOptionalInt(tx['kembalian']) ??
               parseOptionalInt(tx['change']);
 
+          final String rawOrderType =
+              (tx['order_type'] ?? tx['orderType'] ?? 'dine_in')
+                  .toString()
+                  .trim()
+                  .toLowerCase();
+          final String normalizedOrderType =
+              (rawOrderType == 'takeaway' ||
+                      rawOrderType == 'take_away' ||
+                      rawOrderType == 'bungkus')
+                  ? 'takeaway'
+                  : 'dine_in';
+
+          final int packagingFeeVal =
+              parseOptionalInt(tx['packaging_fee']) ??
+              parseOptionalInt(tx['packagingFee']) ??
+              0;
+          final int roundingAmountVal =
+              parseOptionalInt(tx['rounding_amount']) ??
+              parseOptionalInt(tx['roundingAmount']) ??
+              0;
+          final int totalAmountVal =
+              parseOptionalInt(tx['total_amount']) ??
+              parseOptionalInt(tx['totalAmount']) ??
+              amount;
+          final int subtotalVal =
+              parseOptionalInt(tx['subtotal']) ??
+              (totalAmountVal - packagingFeeVal - roundingAmountVal)
+                  .clamp(0, totalAmountVal);
+
+          final String? rawNotesStr =
+              (tx['notes'] ?? tx['note'] ?? tx['catatan'])?.toString().trim();
+          final String? notesVal =
+              (rawNotesStr != null && rawNotesStr.isNotEmpty)
+                  ? rawNotesStr
+                  : null;
+
           final int cashReceivedVal =
-              method == 'QRIS' ? amount : (rawCashReceived ?? amount);
+              method == 'QRIS' ? totalAmountVal : (rawCashReceived ?? totalAmountVal);
           final int changeVal = method == 'QRIS'
               ? 0
               : (rawChangeAmount ??
-                  (cashReceivedVal > amount ? cashReceivedVal - amount : 0));
+                  (cashReceivedVal > totalAmountVal
+                      ? cashReceivedVal - totalAmountVal
+                      : 0));
 
           parsedList.add(TransactionItem(
             id: id,
@@ -331,11 +386,15 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
             items: tx['itemsSummary']?.toString() ?? 'Pesanan PrekDuaDara',
             paymentMethod: method,
             cashier: 'Kasir: $cashierName',
-            totalAmount: amount,
-            subtotal: amount,
+            orderType: normalizedOrderType,
+            totalAmount: totalAmountVal,
+            subtotal: subtotalVal,
+            packagingFee: packagingFeeVal,
+            roundingAmount: roundingAmountVal,
             tax: 0,
             cashReceived: cashReceivedVal,
             change: changeVal,
+            notes: notesVal,
             details: details,
             isToday: isTxToday,
             isCurrentShift: isTxCurrentShift,
@@ -403,163 +462,53 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
       _effectiveKasir.replaceAll(RegExp(r'\s*\(.*?\)'), '').trim();
 
   String _formatCurrency(int amount) {
-    return 'Rp ${amount.toString().replaceAllMapped(
+    final isNeg = amount < 0;
+    final formatted = amount.abs().toString().replaceAllMapped(
           RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
           (Match m) => '${m[1]}.',
-        )}';
+        );
+    return isNeg ? '-Rp $formatted' : 'Rp $formatted';
+  }
+
+  String _formatSignedCurrency(int amount) {
+    if (amount > 0) return '+${_formatCurrency(amount)}';
+    return _formatCurrency(amount);
   }
 
   void _handleReprintReceipt(TransactionItem trx) {
-    showDialog(
+    final receiptData = ReceiptData(
+      receiptId: trx.id,
+      time: trx.time,
+      date: trx.date,
+      cashier: trx.cashier,
+      orderType: trx.orderType,
+      paymentMethod: trx.paymentMethod,
+      items: trx.details
+          .map(
+            (d) => ReceiptLineItem(
+              name: d.name,
+              quantity: d.quantity,
+              price: d.price,
+              sambal: d.sambal,
+            ),
+          )
+          .toList(),
+      subtotal: trx.subtotal,
+      packagingFee: trx.packagingFee,
+      roundingAmount: trx.roundingAmount,
+      totalAmount: trx.totalAmount,
+      cashReceived: trx.cashReceived,
+      changeAmount: trx.change,
+      notes: trx.notes,
+      storeName: _storeSettings.namaWarung,
+      storeAddress: _storeSettings.alamat,
+      storeFooter: _storeSettings.pesanFooter,
+    );
+
+    ReceiptService.showReceiptPreviewDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        titlePadding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
-        contentPadding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
-        title: Column(
-          children: [
-            const Text(
-              'PREK DUA DARA',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w900,
-                color: textDark,
-                letterSpacing: 1.0,
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              'Struk ${trx.id} • ${trx.date ?? ''} ${trx.time}',
-              style: const TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w600,
-                color: subTextGrey,
-              ),
-            ),
-            Text(
-              trx.cashier,
-              style: const TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w600,
-                color: subTextGrey,
-              ),
-            ),
-          ],
-        ),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Divider(height: 16, thickness: 1, color: Color(0xFFE5E7EB)),
-              ...trx.details.map(
-                (d) => Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          d.sambal != null && d.sambal!.trim().isNotEmpty
-                              ? '${d.quantity}x ${d.name} (${d.sambal})'
-                              : '${d.quantity}x ${d.name}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: textDark,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        _formatCurrency(d.price * d.quantity),
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: textDark,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const Divider(height: 16, thickness: 1, color: Color(0xFFE5E7EB)),
-              _buildDetailRow(
-                label: 'TOTAL BAYAR',
-                value: _formatCurrency(trx.totalAmount),
-                isBold: true,
-              ),
-              const SizedBox(height: 6),
-              if (trx.paymentMethod == 'TUNAI') ...[
-                _buildDetailRow(
-                  label: 'Uang Diterima (Tunai)',
-                  value: _formatCurrency(trx.cashReceived),
-                ),
-                const SizedBox(height: 4),
-                _buildDetailRow(
-                  label: 'Uang Kembalian',
-                  value: _formatCurrency(trx.change),
-                  highlightValue: true,
-                ),
-              ] else ...[
-                _buildDetailRow(
-                  label: 'Metode Pembayaran',
-                  value: 'QRIS (${_formatCurrency(trx.cashReceived)})',
-                ),
-                const SizedBox(height: 4),
-                _buildDetailRow(
-                  label: 'Kembalian',
-                  value: _formatCurrency(0),
-                ),
-              ],
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Tutup', style: TextStyle(color: subTextGrey)),
-          ),
-          ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: primaryGreen,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
-            ),
-            onPressed: () {
-              Navigator.pop(ctx);
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Row(
-                    children: [
-                      const Icon(Icons.print_rounded, color: Colors.white, size: 20),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          trx.paymentMethod == 'TUNAI'
-                              ? 'Struk ${trx.id} dicetak (Tunai: ${_formatCurrency(trx.cashReceived)}, Kembali: ${_formatCurrency(trx.change)})'
-                              : 'Struk ${trx.id} dicetak (QRIS: ${_formatCurrency(trx.totalAmount)})',
-                          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
-                        ),
-                      ),
-                    ],
-                  ),
-                  duration: const Duration(seconds: 3),
-                  backgroundColor: primaryGreen,
-                  behavior: SnackBarBehavior.floating,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                ),
-              );
-            },
-            icon: const Icon(Icons.print_rounded, size: 17),
-            label: const Text('Cetak Struk', style: TextStyle(fontWeight: FontWeight.bold)),
-          ),
-        ],
-      ),
+      data: receiptData,
+      primaryGreen: primaryGreen,
     );
   }
 
@@ -1371,45 +1320,99 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
                     color: Color(0xFF4B5563),
                   ),
                 ),
+                if (trx.hasNotes) ...[
+                  const SizedBox(height: 5),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(
+                        Icons.sticky_note_2_outlined,
+                        size: 14,
+                        color: Color(0xFFB45309),
+                      ),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          'Catatan: ${trx.notes!.trim()}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF92400E),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 10),
 
-                // Bottom Row: Payment Method badge, Cashier, Amount
+                // Bottom Row: Order Type badge, Payment Method badge, Cashier, Amount
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: trx.paymentMethod == 'QRIS'
-                                ? Colors.black
-                                : const Color(0xFFE5E7EB),
-                            borderRadius: BorderRadius.circular(5),
-                          ),
-                          child: Text(
-                            trx.paymentMethod,
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w900,
-                              color: trx.paymentMethod == 'QRIS'
-                                  ? Colors.white
-                                  : textDark,
+                    Expanded(
+                      child: Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: trx.isTakeaway
+                                  ? const Color(0xFFFFF7ED)
+                                  : const Color(0xFFECFDF5),
+                              borderRadius: BorderRadius.circular(5),
+                              border: Border.all(
+                                color: trx.isTakeaway
+                                    ? const Color(0xFFFDBA74)
+                                    : const Color(0xFF86EFAC),
+                              ),
+                            ),
+                            child: Text(
+                              trx.orderTypeLabel,
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w900,
+                                color: trx.isTakeaway
+                                    ? const Color(0xFFC2410C)
+                                    : primaryGreen,
+                              ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          trx.cashier,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: subTextGrey,
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: trx.paymentMethod == 'QRIS'
+                                  ? Colors.black
+                                  : const Color(0xFFE5E7EB),
+                              borderRadius: BorderRadius.circular(5),
+                            ),
+                            child: Text(
+                              trx.paymentMethod,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w900,
+                                color: trx.paymentMethod == 'QRIS'
+                                    ? Colors.white
+                                    : textDark,
+                              ),
+                            ),
                           ),
-                        ),
-                      ],
+                          Text(
+                            trx.cashier,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: subTextGrey,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
+                    const SizedBox(width: 8),
                     Text(
                       _formatCurrency(trx.totalAmount),
                       style: const TextStyle(
@@ -1432,14 +1435,44 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
                   const SizedBox(height: 12),
 
                   // 1. RINCIAN PESANAN
-                  const Text(
-                    'RINCIAN PESANAN:',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w900,
-                      color: textDark,
-                      letterSpacing: 0.5,
-                    ),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        'RINCIAN PESANAN:',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w900,
+                          color: textDark,
+                          letterSpacing: 0.5,
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 2.5),
+                        decoration: BoxDecoration(
+                          color: trx.isTakeaway
+                              ? const Color(0xFFFFF7ED)
+                              : const Color(0xFFECFDF5),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: trx.isTakeaway
+                                ? const Color(0xFFFDBA74)
+                                : const Color(0xFF86EFAC),
+                          ),
+                        ),
+                        child: Text(
+                          trx.orderTypeLabel,
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w900,
+                            color: trx.isTakeaway
+                                ? const Color(0xFFC2410C)
+                                : primaryGreen,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 8),
                   ...trx.details.map((detail) => Padding(
@@ -1490,7 +1523,7 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
                               ),
                             ),
                             Text(
-                              _formatCurrency(detail.price),
+                              _formatCurrency(detail.price * detail.quantity),
                               style: const TextStyle(
                                 fontSize: 12.5,
                                 fontWeight: FontWeight.w700,
@@ -1500,6 +1533,27 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
                           ],
                         ),
                       )),
+                  if (trx.hasNotes) ...[
+                    const SizedBox(height: 4),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 7),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFFBEB),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: const Color(0xFFFDE68A)),
+                      ),
+                      child: Text(
+                        'Catatan: ${trx.notes!.trim()}',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF92400E),
+                        ),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 10),
 
                   // 2. RINCIAN PEMBAYARAN
@@ -1514,7 +1568,26 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
                   ),
                   const SizedBox(height: 6),
                   _buildDetailRow(
-                    label: 'TOTAL BAYAR',
+                    label: 'Subtotal',
+                    value: _formatCurrency(trx.subtotal),
+                  ),
+                  if (trx.packagingFee > 0) ...[
+                    const SizedBox(height: 4),
+                    _buildDetailRow(
+                      label: 'Biaya Bungkus',
+                      value: _formatCurrency(trx.packagingFee),
+                    ),
+                  ],
+                  if (trx.roundingAmount != 0) ...[
+                    const SizedBox(height: 4),
+                    _buildDetailRow(
+                      label: 'Pembulatan',
+                      value: _formatSignedCurrency(trx.roundingAmount),
+                    ),
+                  ],
+                  const SizedBox(height: 6),
+                  _buildDetailRow(
+                    label: 'Total Akhir',
                     value: _formatCurrency(trx.totalAmount),
                     isBold: true,
                   ),

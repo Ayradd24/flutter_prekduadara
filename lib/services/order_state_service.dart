@@ -11,7 +11,23 @@ class OrderStateService {
   /// Pilihan sambal per porsi untuk tiap menu (misal: {'Ayam Geprek Bakar + Es Teh': ['Sambal Bawang', 'Sambal Matah']})
   static final Map<String, List<String?>> _sambalChoices = {};
 
+  /// Tipe pesanan aktif: 'dine_in' atau 'takeaway'
+  static String _orderType = 'dine_in';
+
+  /// Catatan pesanan opsional aktif
+  static String _notes = '';
+
   static Map<String, int> get itemCounts => Map.unmodifiable(_itemCounts);
+
+  static String get orderType => _orderType;
+  static void setOrderType(String value) {
+    _orderType = value == 'takeaway' ? 'takeaway' : 'dine_in';
+  }
+
+  static String get notes => _notes;
+  static void setNotes(String value) {
+    _notes = value;
+  }
 
   static int getItemCount(String name) => _itemCounts[name] ?? 0;
 
@@ -66,5 +82,7 @@ class OrderStateService {
   static void clearOrder() {
     _itemCounts.clear();
     _sambalChoices.clear();
+    _orderType = 'dine_in';
+    _notes = '';
   }
 }

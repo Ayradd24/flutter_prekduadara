@@ -6,6 +6,7 @@ import 'Beranda.dart';
 import '../services/api_service.dart';
 import '../services/notification_service.dart';
 import '../services/order_state_service.dart';
+import '../services/receipt_service.dart';
 import '../services/settings_service.dart';
 
 // Palette warna konsisten tema PrekDuaDara
@@ -149,12 +150,18 @@ class TransaksiPage extends StatefulWidget {
 
 class _TransaksiPageState extends State<TransaksiPage> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  String _orderType = 'dine_in'; // 'dine_in' atau 'takeaway'
   String _paymentMethod = 'Tunai';
+  String _orderNotes = '';
   bool _isTransactionCompleted = false;
+  StoreSettingsConfig _storeSettings = const StoreSettingsConfig();
 
   @override
   void initState() {
     super.initState();
+    _orderType = OrderStateService.orderType;
+    _orderNotes = OrderStateService.notes;
+    _loadStoreSettings();
     final Map<String, int> counts = {};
     if (widget.initialItemCounts != null && widget.initialItemCounts!.isNotEmpty) {
       counts.addAll(widget.initialItemCounts!);
@@ -250,9 +257,10 @@ class _TransaksiPageState extends State<TransaksiPage> {
   // List of active ordered items (dimulai dari 0)
   final List<OrderItem> _orderedItems = [];
 
-  // Helper formatting for Indonesian Rupiah
+  // Helper formatting for Indonesian Rupiah (mendukung angka negatif)
   String _formatCurrency(int amount) {
-    String str = amount.toString();
+    final isNeg = amount < 0;
+    String str = amount.abs().toString();
     String result = '';
     int count = 0;
     for (int i = str.length - 1; i >= 0; i--) {
@@ -263,7 +271,29 @@ class _TransaksiPageState extends State<TransaksiPage> {
         count = 0;
       }
     }
-    return 'Rp $result';
+    return isNeg ? '-Rp $result' : 'Rp $result';
+  }
+
+  String _formatSignedCurrency(int amount) {
+    if (amount > 0) return '+${_formatCurrency(amount)}';
+    return _formatCurrency(amount);
+  }
+
+  Future<void> _loadStoreSettings() async {
+    final cfg = await ApiService.ambilPengaturanToko();
+    if (mounted) {
+      setState(() {
+        _storeSettings = cfg;
+      });
+    }
+  }
+
+  int get _totalPortions {
+    int count = 0;
+    for (var item in _orderedItems) {
+      count += item.quantity;
+    }
+    return count;
   }
 
   int get _subtotal {
@@ -274,7 +304,17 @@ class _TransaksiPageState extends State<TransaksiPage> {
     return total;
   }
 
-  int get _grandTotal => _subtotal;
+  int get _packagingFee =>
+      _orderType == 'takeaway'
+          ? _totalPortions * _storeSettings.packagingFeePerPortion
+          : 0;
+
+  int get _roundingAmount => _storeSettings.calculateCashRounding(
+        _subtotal + _packagingFee,
+        isCash: _paymentMethod.toUpperCase().contains('TUNAI'),
+      );
+
+  int get _grandTotal => _subtotal + _packagingFee + _roundingAmount;
 
 
   void _showSambalPicker(OrderItem order, {int portionIndex = 0}) {
@@ -500,40 +540,120 @@ class _TransaksiPageState extends State<TransaksiPage> {
     }
 
     final bool isQris = _paymentMethod.toUpperCase().contains('QRIS');
-    final int cashReceivedVal = isQris ? _grandTotal : (bayar ?? _grandTotal);
+    final String orderTypeSnapshot = _orderType;
+    final int subtotalSnapshot = _subtotal;
+    final int packagingFeeSnapshot = _packagingFee;
+    final int roundingAmountSnapshot = _roundingAmount;
+    final int grandTotalSnapshot = _grandTotal;
+    final String? notesSnapshot =
+        (catatan != null && catatan.trim().isNotEmpty)
+            ? catatan.trim()
+            : (_orderNotes.trim().isNotEmpty ? _orderNotes.trim() : null);
+
+    final int cashReceivedVal =
+        isQris ? grandTotalSnapshot : (bayar ?? grandTotalSnapshot);
     final int changeAmountVal = isQris
         ? 0
         : (kembalian ??
-            (cashReceivedVal > _grandTotal ? cashReceivedVal - _grandTotal : 0));
+            (cashReceivedVal > grandTotalSnapshot
+                ? cashReceivedVal - grandTotalSnapshot
+                : 0));
+
+    final List<ReceiptLineItem> receiptItemsSnapshot = itemsPayload
+        .map(
+          (item) => ReceiptLineItem(
+            name: item['name']?.toString() ?? 'Menu',
+            quantity: int.tryParse(item['quantity']?.toString() ?? '1') ?? 1,
+            price: int.tryParse(item['price']?.toString() ?? '0') ?? 0,
+            sambal: item['sambal']?.toString(),
+          ),
+        )
+        .toList();
 
     // Kirim pesanan ke backend MariaDB
     final apiResult = await ApiService.kirimPesanan(
-      total: _grandTotal,
+      total: grandTotalSnapshot,
       paymentMethod: _paymentMethod,
       cashier: kasirName,
+      orderType: orderTypeSnapshot,
+      subtotal: subtotalSnapshot,
+      packagingFee: packagingFeeSnapshot,
+      roundingAmount: roundingAmountSnapshot,
+      notes: notesSnapshot,
       cashReceived: cashReceivedVal,
       changeAmount: changeAmountVal,
       items: itemsPayload,
     );
 
-    if (apiResult['success'] == true) {
-      final dynamic savedData = apiResult['data'];
-      final String rawTrxId =
-          (savedData is Map ? savedData['id']?.toString() : null) ??
-          'TRX-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
-      final String receiptNumber =
-          rawTrxId.startsWith('#') ? rawTrxId : '#$rawTrxId';
+    final dynamic savedData = apiResult['data'];
+    final String rawTrxId =
+        (savedData is Map ? savedData['id']?.toString() : null) ??
+        'TRX-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
+    final String receiptNumber =
+        rawTrxId.startsWith('#') ? rawTrxId : '#$rawTrxId';
 
+    final now = DateTime.now();
+    final String timeStr =
+        '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+    final String dateStr = '${now.day}/${now.month}/${now.year}';
+
+    final receiptData = ReceiptData(
+      receiptId: receiptNumber,
+      time: timeStr,
+      date: dateStr,
+      cashier: kasirName,
+      orderType: orderTypeSnapshot,
+      paymentMethod: _paymentMethod,
+      items: receiptItemsSnapshot,
+      subtotal: subtotalSnapshot,
+      packagingFee: packagingFeeSnapshot,
+      roundingAmount: roundingAmountSnapshot,
+      totalAmount: grandTotalSnapshot,
+      cashReceived: cashReceivedVal,
+      changeAmount: changeAmountVal,
+      notes: notesSnapshot,
+      storeName: _storeSettings.namaWarung,
+      storeAddress: _storeSettings.alamat,
+      storeFooter: _storeSettings.pesanFooter,
+    );
+
+    // Bangun & cetak payload ESC/POS thermal receipt
+    final escPosBytes = ReceiptService.buildEscPosBytes(receiptData);
+    debugPrint(
+      '🖨️ Auto-print ESC/POS (${escPosBytes.length} bytes):\n${ReceiptService.buildThermalReceiptText(receiptData)}',
+    );
+
+    if (apiResult['success'] == true) {
       await NotificationService.showPaymentSuccessNotification(
         receiptNumber: receiptNumber,
         paymentMethod: _paymentMethod,
-        totalAmount: _grandTotal,
+        totalAmount: grandTotalSnapshot,
         cashReceived: cashReceivedVal,
         changeAmount: changeAmountVal,
       );
     }
 
     if (!mounted) return;
+
+    final String orderTypeDisplay =
+        orderTypeSnapshot == 'takeaway' ? 'Takeaway' : 'Dine-In';
+    final List<String> summaryLines = [
+      'Tipe Pesanan: $orderTypeDisplay',
+      'Metode Pembayaran: $_paymentMethod',
+      'Subtotal: ${_formatCurrency(subtotalSnapshot)}',
+      if (packagingFeeSnapshot > 0)
+        'Biaya Bungkus: ${_formatCurrency(packagingFeeSnapshot)}',
+      if (roundingAmountSnapshot != 0)
+        'Pembulatan: ${_formatSignedCurrency(roundingAmountSnapshot)}',
+      'Total Akhir: ${_formatCurrency(grandTotalSnapshot)}',
+      if (!isQris) ...[
+        'Bayar: ${_formatCurrency(cashReceivedVal)}',
+        'Kembalian: ${_formatCurrency(changeAmountVal)}',
+      ],
+      if (notesSnapshot != null) 'Catatan: $notesSnapshot',
+      '',
+      'Struk dicetak ke Thermal ESC/POS Printer',
+    ];
 
     showDialog(
       context: context,
@@ -553,11 +673,9 @@ class _TransaksiPageState extends State<TransaksiPage> {
             ),
             const SizedBox(height: 8),
             Text(
-              _paymentMethod == 'Tunai' && bayar != null
-                  ? 'Metode Pembayaran: Tunai\nTotal: ${_formatCurrency(_grandTotal)}\nBayar: ${_formatCurrency(bayar)}\nKembalian: ${_formatCurrency(kembalian ?? 0)}${catatan != null && catatan.isNotEmpty ? '\nCatatan: $catatan' : ''}\n\nStruk dicetak ke Thermal ESC/POS Printer'
-                  : 'Metode Pembayaran: $_paymentMethod\nStruk dicetak ke Thermal ESC/POS Printer (${_formatCurrency(_grandTotal)})',
+              summaryLines.join('\n'),
               textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 13, color: subTextGrey, height: 1.4),
+              style: const TextStyle(fontSize: 13, color: subTextGrey, height: 1.45),
             ),
             if (apiResult['success'] != true) ...[
               const SizedBox(height: 10),
@@ -579,7 +697,30 @@ class _TransaksiPageState extends State<TransaksiPage> {
                 ),
               ),
             ],
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                side: const BorderSide(color: primaryGreen, width: 1.4),
+                foregroundColor: primaryGreen,
+                minimumSize: const Size(double.infinity, 42),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              onPressed: () {
+                ReceiptService.showReceiptPreviewDialog(
+                  context: context,
+                  data: receiptData,
+                  primaryGreen: primaryGreen,
+                );
+              },
+              icon: const Icon(Icons.receipt_long_rounded, size: 18),
+              label: const Text(
+                'Preview & Cetak Struk',
+                style: TextStyle(fontWeight: FontWeight.w800),
+              ),
+            ),
+            const SizedBox(height: 8),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
                 backgroundColor: primaryGreen,
@@ -592,6 +733,8 @@ class _TransaksiPageState extends State<TransaksiPage> {
                 OrderStateService.clearOrder();
                 setState(() {
                   _orderedItems.clear();
+                  _orderType = 'dine_in';
+                  _orderNotes = '';
                 });
                 if (Navigator.canPop(context)) {
                   Navigator.pop(context, true);
@@ -619,7 +762,7 @@ class _TransaksiPageState extends State<TransaksiPage> {
   void _showCashPaymentDialog() {
     final bayarController = TextEditingController();
     final kembalianController = TextEditingController();
-    final cttController = TextEditingController();
+    final cttController = TextEditingController(text: _orderNotes);
 
     showDialog(
       context: context,
@@ -765,19 +908,26 @@ class _TransaksiPageState extends State<TransaksiPage> {
                     ),
                     const SizedBox(height: 16),
 
-                    // Input 3: ctt
+                    // Input 3: Catatan pesanan (keyboard teks standar)
                     TextField(
                       controller: cttController,
+                      keyboardType: TextInputType.text,
+                      textInputAction: TextInputAction.done,
+                      textCapitalization: TextCapitalization.sentences,
+                      onChanged: (val) {
+                        _orderNotes = val;
+                        OrderStateService.setNotes(val);
+                      },
                       style: const TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w600,
                         color: textDark,
                       ),
                       decoration: InputDecoration(
-                        hintText: 'ctt',
+                        hintText: 'Catatan pesanan (opsional)',
                         hintStyle: const TextStyle(
                           color: Color(0xFF9CA3AF),
-                          fontSize: 16,
+                          fontSize: 15,
                           fontWeight: FontWeight.w600,
                         ),
                         contentPadding: const EdgeInsets.symmetric(
@@ -838,11 +988,15 @@ class _TransaksiPageState extends State<TransaksiPage> {
                             return;
                           }
 
+                          final cleanedNotes = cttController.text.trim();
+                          _orderNotes = cleanedNotes;
+                          OrderStateService.setNotes(cleanedNotes);
+
                           Navigator.pop(ctx);
                           _showSuccessDialog(
                             bayar: bayarVal,
                             kembalian: bayarVal - _grandTotal,
-                            catatan: cttController.text.trim(),
+                            catatan: cleanedNotes,
                           );
                         },
                         child: const Text(
@@ -866,6 +1020,8 @@ class _TransaksiPageState extends State<TransaksiPage> {
   }
 
   void _showQRISDialog() {
+    final cttController = TextEditingController(text: _orderNotes);
+
     showDialog(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.45),
@@ -877,7 +1033,7 @@ class _TransaksiPageState extends State<TransaksiPage> {
             borderRadius: BorderRadius.circular(24),
           ),
           backgroundColor: Colors.white,
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 20),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -1016,7 +1172,53 @@ class _TransaksiPageState extends State<TransaksiPage> {
                     color: Color(0xFF4B5563),
                   ),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 12),
+
+                // Input Catatan Pesanan (opsional) untuk QRIS
+                TextField(
+                  controller: cttController,
+                  keyboardType: TextInputType.text,
+                  textInputAction: TextInputAction.done,
+                  textCapitalization: TextCapitalization.sentences,
+                  onChanged: (val) {
+                    _orderNotes = val;
+                    OrderStateService.setNotes(val);
+                  },
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: textDark,
+                  ),
+                  decoration: InputDecoration(
+                    hintText: 'Catatan pesanan (opsional)',
+                    hintStyle: const TextStyle(
+                      color: Color(0xFF9CA3AF),
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(
+                        color: Color(0xFFD1D5DB),
+                        width: 1.4,
+                      ),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(
+                        color: primaryGreen,
+                        width: 2,
+                      ),
+                    ),
+                    filled: true,
+                    fillColor: const Color(0xFFF9FAFB),
+                  ),
+                ),
+                const SizedBox(height: 14),
 
                 // Action Button: Sudah Bayar & Cetak Struk
                 SizedBox(
@@ -1033,10 +1235,14 @@ class _TransaksiPageState extends State<TransaksiPage> {
                       ),
                     ),
                     onPressed: () {
+                      final cleanedNotes = cttController.text.trim();
+                      _orderNotes = cleanedNotes;
+                      OrderStateService.setNotes(cleanedNotes);
                       Navigator.pop(ctx);
                       _showSuccessDialog(
                         bayar: _grandTotal,
                         kembalian: 0,
+                        catatan: cleanedNotes,
                       );
                     },
                     child: const FittedBox(
@@ -1137,6 +1343,10 @@ class _TransaksiPageState extends State<TransaksiPage> {
 
                             // Pesanan Card
                             _buildPesananCard(),
+                            const SizedBox(height: 14),
+
+                            // Order Type Selector (Dine-In / Takeaway)
+                            _buildOrderTypeSelector(),
                             const SizedBox(height: 14),
 
                             // Payment Method Selector
@@ -1280,6 +1490,153 @@ class _TransaksiPageState extends State<TransaksiPage> {
           ],
         ),
       ],
+    );
+  }
+
+  // --- Order Type Selector Card (Dine-In / Takeaway) ---
+  Widget _buildOrderTypeSelector() {
+    final bool isTakeaway = _orderType == 'takeaway';
+    final int feePerPortion = _storeSettings.packagingFeePerPortion;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.05),
+            blurRadius: 8,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                'TIPE PESANAN',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w900,
+                  color: textDark,
+                  letterSpacing: 0.5,
+                ),
+              ),
+              if (feePerPortion > 0)
+                Text(
+                  'Bungkus +${_formatCurrency(feePerPortion)}/porsi',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: subTextGrey,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: InkWell(
+                  onTap: () {
+                    setState(() {
+                      _orderType = 'dine_in';
+                    });
+                    OrderStateService.setOrderType('dine_in');
+                  },
+                  borderRadius: BorderRadius.circular(12),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    decoration: BoxDecoration(
+                      color: !isTakeaway
+                          ? primaryGreen
+                          : const Color(0xFFF9FAFB),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: !isTakeaway
+                            ? primaryGreen
+                            : const Color(0xFFE5E7EB),
+                        width: 1.5,
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          Icons.restaurant_rounded,
+                          size: 19,
+                          color: !isTakeaway ? Colors.white : textDark,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          'Dine-In',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                            color: !isTakeaway ? Colors.white : textDark,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: InkWell(
+                  onTap: () {
+                    setState(() {
+                      _orderType = 'takeaway';
+                    });
+                    OrderStateService.setOrderType('takeaway');
+                  },
+                  borderRadius: BorderRadius.circular(12),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    decoration: BoxDecoration(
+                      color: isTakeaway
+                          ? const Color(0xFFEA580C)
+                          : const Color(0xFFF9FAFB),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: isTakeaway
+                            ? const Color(0xFFEA580C)
+                            : const Color(0xFFE5E7EB),
+                        width: 1.5,
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          Icons.takeout_dining_rounded,
+                          size: 19,
+                          color: isTakeaway ? Colors.white : textDark,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          'Takeaway',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                            color: isTakeaway ? Colors.white : textDark,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 
@@ -1682,6 +2039,40 @@ class _TransaksiPageState extends State<TransaksiPage> {
 
   // --- Subtotal & Grand Total Summary Card ---
   Widget _buildSummaryCard() {
+    Widget summaryRow(
+      String label,
+      String value, {
+      Color? valueColor,
+    }) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Expanded(
+              child: Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF4B5563),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              value,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+                color: valueColor ?? textDark,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
@@ -1695,26 +2086,54 @@ class _TransaksiPageState extends State<TransaksiPage> {
         ],
       ),
       padding: const EdgeInsets.all(16),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        crossAxisAlignment: CrossAxisAlignment.center,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'TOTAL PEMBAYARAN',
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w900,
-              color: textDark,
-              letterSpacing: 0.3,
+          summaryRow('Subtotal ($_totalPortions porsi)', _formatCurrency(_subtotal)),
+          if (_packagingFee > 0)
+            summaryRow(
+              'Biaya Bungkus ($_totalPortions × ${_formatCurrency(_storeSettings.packagingFeePerPortion)})',
+              _formatCurrency(_packagingFee),
+              valueColor: const Color(0xFFC2410C),
             ),
+          if (_roundingAmount != 0)
+            summaryRow(
+              'Pembulatan Tunai',
+              _formatSignedCurrency(_roundingAmount),
+              valueColor: _roundingAmount > 0 ? primaryGreen : const Color(0xFFDC2626),
+            ),
+          const Divider(height: 16, thickness: 1, color: Color(0xFFE5E7EB)),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              const Text(
+                'TOTAL PEMBAYARAN',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w900,
+                  color: textDark,
+                  letterSpacing: 0.3,
+                ),
+              ),
+              Text(
+                _formatCurrency(_grandTotal),
+                style: const TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w900,
+                  color: textDark,
+                  letterSpacing: -0.5,
+                ),
+              ),
+            ],
           ),
-          Text(
-            _formatCurrency(_grandTotal),
-            style: const TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.w900,
-              color: textDark,
-              letterSpacing: -0.5,
+          const SizedBox(height: 4),
+          const Text(
+            'Harga menu sudah termasuk pajak',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: subTextGrey,
             ),
           ),
         ],
