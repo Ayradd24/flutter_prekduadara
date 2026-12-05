@@ -1,11 +1,13 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../database/app_database.dart';
 import '../widget/app_drawer.dart';
 import 'beranda.dart';
 import '../services/api_service.dart';
 import '../services/notification_service.dart';
 import '../services/order_state_service.dart';
+export '../services/order_state_service.dart' show MenuItemData;
 import '../services/receipt_service.dart';
 import '../services/settings_service.dart';
 
@@ -74,26 +76,6 @@ class RibuanInputFormatter extends TextInputFormatter {
   }
 }
 
-class MenuItemData {
-  final String id;
-  final String title;
-  final String category;
-  final int price;
-  final int? originalPrice;
-  final String imageUrl;
-  final String description;
-
-  MenuItemData({
-    required this.id,
-    required this.title,
-    required this.category,
-    required this.price,
-    this.originalPrice,
-    required this.imageUrl,
-    this.description = '',
-  });
-}
-
 const List<String> kSambalOptions = [
   'Sambal Bawang',
   'Sambal Matah',
@@ -135,12 +117,14 @@ class OrderItem {
 
 class TransaksiPage extends StatefulWidget {
   final Map<String, int>? initialItemCounts;
+  final List<MenuItemData>? initialMenuItems;
   final String? currentKasir;
   final String? currentShift;
 
   const TransaksiPage({
     super.key,
     this.initialItemCounts,
+    this.initialMenuItems,
     this.currentKasir,
     this.currentShift,
   });
@@ -156,104 +140,106 @@ class _TransaksiPageState extends State<TransaksiPage> {
   String _orderNotes = '';
   bool _isTransactionCompleted = false;
   StoreSettingsConfig _storeSettings = const StoreSettingsConfig();
+  late List<MenuItemData> _allMenuItems;
+  final Map<String, int> _initialCounts = {};
 
   @override
   void initState() {
     super.initState();
     _orderType = OrderStateService.orderType;
     _orderNotes = OrderStateService.notes;
-    _loadStoreSettings();
-    final Map<String, int> counts = {};
-    if (widget.initialItemCounts != null && widget.initialItemCounts!.isNotEmpty) {
-      counts.addAll(widget.initialItemCounts!);
-    } else if (OrderStateService.hasActiveOrder) {
-      counts.addAll(OrderStateService.itemCounts);
+    if (widget.initialMenuItems != null && widget.initialMenuItems!.isNotEmpty) {
+      _allMenuItems = List<MenuItemData>.from(widget.initialMenuItems!);
+      OrderStateService.setMenuCatalog(_allMenuItems);
+    } else {
+      _allMenuItems = List<MenuItemData>.from(OrderStateService.menuCatalog);
     }
 
-    counts.forEach((title, count) {
-      if (count > 0) {
-        OrderStateService.setItemCount(title, count);
-        final items = _allMenuItems.where((m) => m.title == title);
-        if (items.isNotEmpty) {
-          final item = items.first;
-          final isGeprek = item.category.toLowerCase().contains('paket') ||
-              item.title.toLowerCase().contains('geprek');
-          final defaultSambal = isGeprek ? 'Sambal Bawang' : null;
-          final savedSambal = OrderStateService.getSambalChoices(title);
-          final orderItem = OrderItem(
-            menuItem: item,
-            quantity: count,
-            sambalPerPortion: savedSambal,
-            defaultSambal: defaultSambal,
-          );
-          _orderedItems.add(orderItem);
-          OrderStateService.setSambalChoices(
-            item.title,
-            orderItem.sambalPerPortion,
-          );
-        }
+    if (widget.initialItemCounts != null && widget.initialItemCounts!.isNotEmpty) {
+      _initialCounts.addAll(widget.initialItemCounts!);
+    } else if (OrderStateService.hasActiveOrder) {
+      _initialCounts.addAll(OrderStateService.itemCounts);
+    }
+
+    _syncOrderedItemsFromCatalog();
+    _loadStoreSettings();
+    _refreshMenuCatalog();
+  }
+
+  void _syncOrderedItemsFromCatalog() {
+    _initialCounts.forEach((title, count) {
+      if (count <= 0) return;
+
+      OrderStateService.setItemCount(title, count);
+      final matchedItem = OrderStateService.findMenuItem(title, _allMenuItems);
+      if (matchedItem == null) return;
+
+      final isGeprek = matchedItem.category.toLowerCase().contains('paket') ||
+          matchedItem.title.toLowerCase().contains('geprek');
+      final defaultSambal = isGeprek ? 'Sambal Bawang' : null;
+      final normalizedTitle = title.trim().toLowerCase();
+
+      final existingIndex = _orderedItems.indexWhere(
+        (order) =>
+            order.menuItem.title == matchedItem.title ||
+            order.menuItem.title.trim().toLowerCase() == normalizedTitle,
+      );
+
+      if (existingIndex >= 0) {
+        final existing = _orderedItems[existingIndex];
+        final updated = OrderItem(
+          menuItem: matchedItem,
+          quantity: existing.quantity,
+          sambalPerPortion: existing.sambalPerPortion,
+          defaultSambal: defaultSambal,
+        );
+        updated.syncPortions(defaultSambal: defaultSambal);
+        _orderedItems[existingIndex] = updated;
+      } else {
+        final savedSambal = OrderStateService.getSambalChoices(title) ??
+            OrderStateService.getSambalChoices(matchedItem.title);
+        final orderItem = OrderItem(
+          menuItem: matchedItem,
+          quantity: count,
+          sambalPerPortion: savedSambal,
+          defaultSambal: defaultSambal,
+        );
+        orderItem.syncPortions(defaultSambal: defaultSambal);
+        _orderedItems.add(orderItem);
+        OrderStateService.setSambalChoices(
+          matchedItem.title,
+          orderItem.sambalPerPortion,
+        );
       }
     });
   }
 
-  final List<MenuItemData> _allMenuItems = [
-    MenuItemData(
-      id: '1',
-      title: 'Ayam Geprek Bakar + Es Teh',
-      category: 'Paket Menu',
-      price: 18000,
-      imageUrl: 'assets/images/geprek_bakar.jpg',
-      description: 'Nasi + Ayam Geprek Bakar + Es Teh',
-    ),
-    MenuItemData(
-      id: '2',
-      title: 'Ayam Geprek Biasa + Es Teh',
-      category: 'Paket Menu',
-      price: 17000,
-      imageUrl: 'assets/images/geprek_biasa.jpg',
-      description: 'Nasi + Ayam Geprek Biasa + Es Teh',
-    ),
-    MenuItemData(
-      id: '3',
-      title: 'Ayam Geprek Mozzarella + Es Teh',
-      category: 'Paket Menu',
-      price: 22000,
-      imageUrl: 'assets/images/geprek_mozzarella.jpg',
-      description: 'Paket ayam geprek krispi dengan lelehan keju mozzarella, nasi & es teh sepuasnya',
-    ),
-    MenuItemData(
-      id: '4',
-      title: 'Ayam Geprek (Tanpa Nasi)',
-      category: 'Tambahan',
-      price: 13000,
-      imageUrl: 'assets/images/geprek_tanpa_nasi.jpg',
-      description: 'Potongan ayam geprek krispi tanpa nasi',
-    ),
-    MenuItemData(
-      id: '5',
-      title: 'Tahu & Tempe Geprek',
-      category: 'Tambahan',
-      price: 6000,
-      imageUrl: 'assets/images/tahu_tempe.jpg',
-      description: 'Lauk pendamping tahu dan tempe goreng tepung krispi',
-    ),
-    MenuItemData(
-      id: '6',
-      title: 'Telur Krispi',
-      category: 'Tambahan',
-      price: 5000,
-      imageUrl: 'assets/images/telur_krispi.jpg',
-      description: 'Telur dadar goreng tepung renyah',
-    ),
-    MenuItemData(
-      id: '7',
-      title: 'Jamur Krispi',
-      category: 'Tambahan',
-      price: 7000,
-      imageUrl: 'assets/images/jamur_krispi.jpg',
-      description: 'Jamur tiram goreng tepung gurih dan renyah',
-    ),
-  ];
+  Future<void> _refreshMenuCatalog() async {
+    final latestCatalog = await OrderStateService.syncMenuCatalogFromApi();
+    if (latestCatalog != null) {
+      if (!mounted) return;
+      setState(() {
+        _allMenuItems = latestCatalog;
+        _syncOrderedItemsFromCatalog();
+      });
+      return;
+    }
+
+    if (_allMenuItems.isEmpty) {
+      try {
+        final cached = await AppDatabase.instance.getCachedMenuItems();
+        if (mounted && cached.isNotEmpty) {
+          OrderStateService.setMenuCatalog(cached);
+          setState(() {
+            _allMenuItems = cached;
+            _syncOrderedItemsFromCatalog();
+          });
+        }
+      } catch (e) {
+        debugPrint('Gagal membaca cache menu lokal di Transaksi: $e');
+      }
+    }
+  }
 
   // List of active ordered items (dimulai dari 0)
   final List<OrderItem> _orderedItems = [];
@@ -513,9 +499,13 @@ class _TransaksiPageState extends State<TransaksiPage> {
 
     // Ambil kasir yang sedang bertugas dari widget/settings
     final savedKasir = await SettingsService.getLastKasir();
-    final kasirName = (widget.currentKasir != null && widget.currentKasir!.isNotEmpty)
+    final kasirName = (widget.currentKasir != null &&
+            widget.currentKasir!.trim().isNotEmpty &&
+            widget.currentKasir != 'Pilih Kasir')
         ? widget.currentKasir!
-        : (savedKasir ?? 'Rian');
+        : ((savedKasir != null && savedKasir.trim().isNotEmpty)
+            ? savedKasir
+            : 'Kasir');
 
     // Siapkan rincian item pesanan untuk database MariaDB (mendukung sambal berbeda per porsi)
     final List<Map<String, dynamic>> itemsPayload = [];

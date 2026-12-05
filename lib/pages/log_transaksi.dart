@@ -299,7 +299,7 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
 
           if (details.isEmpty) {
             details.add(TransactionItemDetail(
-              name: tx['itemsSummary']?.toString() ?? 'Ayam Geprek + Es Teh',
+              name: tx['itemsSummary']?.toString() ?? 'Pesanan PrekDuaDara',
               quantity: int.tryParse(tx['totalItems']?.toString() ?? '1') ?? 1,
               price: amount,
             ));
@@ -443,10 +443,7 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
     if (_savedKasir != null && _savedKasir!.isNotEmpty) {
       return _savedKasir!;
     }
-    final hour = DateTime.now().hour;
-    if (hour >= 8 && hour < 12) return 'Rian';
-    if (hour >= 12 && hour < 17) return 'Siti';
-    return 'Budi';
+    return 'Kasir';
   }
 
   String get _effectiveShift {

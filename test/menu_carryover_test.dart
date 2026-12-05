@@ -1,0 +1,114 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:prekduadara/pages/transaksi.dart';
+import 'package:prekduadara/services/api_service.dart';
+import 'package:prekduadara/services/order_state_service.dart';
+
+void main() {
+  tearDown(() {
+    OrderStateService.clearOrder();
+    OrderStateService.resetMenuCatalog();
+  });
+
+  test('ApiService.resolveImageUrl keeps data URI intact', () {
+    const dataUri = 'data:image/webp;base64,UklGRh4AAABXRUJQVlA4';
+    expect(ApiService.resolveImageUrl(dataUri), equals(dataUri));
+    expect(
+      ApiService.resolveImageUrl('/uploads/products/menu.jpg', 'https://example.com/api'),
+      equals('https://example.com/uploads/products/menu.jpg'),
+    );
+  });
+
+  test('OrderStateService maps web-added API product fields accurately', () {
+    final mapped = OrderStateService.mapApiProductToMenuItem({
+      'id': 12,
+      'name': 'Es Jeruk Peras',
+      'description': 'Jeruk peras segar dengan es batu',
+      'price': '8000.00',
+      'category': 'Minuman',
+      'image_url': '/uploads/products/es_jeruk.jpg',
+    }, activeBaseUrl: 'https://geprek.vieguard.web.id/api');
+
+    expect(mapped.id, equals('12'));
+    expect(mapped.title, equals('Es Jeruk Peras'));
+    expect(mapped.name, equals('Es Jeruk Peras'));
+    expect(mapped.price, equals(8000));
+    expect(mapped.category, equals('Minuman'));
+    expect(
+      mapped.imageUrl,
+      equals('https://geprek.vieguard.web.id/uploads/products/es_jeruk.jpg'),
+    );
+  });
+
+  testWidgets('TransaksiPage carries over web-added menu via initialMenuItems', (
+    WidgetTester tester,
+  ) async {
+    const webMenu = MenuItemData(
+      id: '99',
+      title: 'Ayam Geprek Sambal Ijo Spesial',
+      category: 'Paket Menu',
+      price: 21000,
+      imageUrl: '',
+      description: 'Menu baru dari web',
+    );
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: TransaksiPage(
+          initialItemCounts: {'Ayam Geprek Sambal Ijo Spesial': 2},
+          initialMenuItems: [webMenu],
+          currentKasir: 'Rian',
+          currentShift: 'Shift Pagi',
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('Belum ada menu yang dipilih'), findsNothing);
+    expect(find.text('PESANAN (1 Jenis)'), findsOneWidget);
+    expect(find.text('Ayam Geprek Sambal Ijo Spesial'), findsOneWidget);
+    expect(find.text('2x'), findsOneWidget);
+    expect(find.text('Rp 42.000'), findsWidgets);
+  });
+
+  testWidgets(
+    'TransaksiPage carries over web-added menu stored in OrderStateService catalog',
+    (WidgetTester tester) async {
+      const webMain = MenuItemData(
+        id: '101',
+        title: 'Ayam Geprek Sambal Korek',
+        category: 'Paket Menu',
+        price: 19000,
+        imageUrl: '',
+        description: 'Paket geprek dari backend',
+      );
+      const webDrink = MenuItemData(
+        id: '100',
+        title: 'Es Teh Tarik Jumbo',
+        category: 'Minuman',
+        price: 7500,
+        imageUrl: '',
+        description: 'Minuman baru dari web',
+      );
+      OrderStateService.setMenuCatalog([webMain, webDrink]);
+      OrderStateService.addItem('Es Teh Tarik Jumbo');
+      OrderStateService.addItem('Ayam Geprek Sambal Korek');
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: TransaksiPage(
+            currentKasir: 'Rian',
+            currentShift: 'Shift Pagi',
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('PESANAN (2 Jenis)'), findsOneWidget);
+      expect(find.text('Es Teh Tarik Jumbo'), findsOneWidget);
+      expect(find.text('Ayam Geprek Sambal Korek'), findsOneWidget);
+      expect(find.text('@ Rp 7.500'), findsOneWidget);
+      expect(find.text('Subtotal (2 porsi)'), findsOneWidget);
+    },
+  );
+}

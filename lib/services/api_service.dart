@@ -43,7 +43,8 @@ class ApiService {
     final url = rawUrl.trim();
     if (url.startsWith('assets/') ||
         url.startsWith('http://') ||
-        url.startsWith('https://')) {
+        url.startsWith('https://') ||
+        url.startsWith('data:image/')) {
       return url;
     }
     final base = activeBaseUrl ?? baseUrl;
@@ -293,8 +294,9 @@ class ApiService {
     return [];
   }
 
-  /// Ambil seluruh daftar produk resmi dari endpoint publik backend MariaDB (/api/products)
-  static Future<List<Map<String, dynamic>>> ambilDaftarProduk() async {
+  /// Ambil daftar produk resmi dari endpoint publik backend MariaDB (/api/products).
+  /// Mengembalikan null jika koneksi/server gagal, atau List (bisa kosong) jika server merespons sukses.
+  static Future<List<Map<String, dynamic>>?> fetchProductsResult() async {
     final activeBase = await getBaseUrl();
 
     try {
@@ -312,7 +314,12 @@ class ApiService {
       debugPrint('Gagal ambil daftar produk dari $activeBase: $e');
     }
 
-    return [];
+    return null;
+  }
+
+  /// Ambil seluruh daftar produk resmi dari endpoint publik backend MariaDB (/api/products)
+  static Future<List<Map<String, dynamic>>> ambilDaftarProduk() async {
+    return await fetchProductsResult() ?? [];
   }
 
   /// Ambil ringkasan omset shift dari database MariaDB (secara default hanya hari ini)
@@ -748,17 +755,17 @@ class OmsetSummary {
     return !isCashierMatch(txCashier, currentCashier);
   }
 
-  /// Helper untuk mendeteksi nama shift dari kasir atau jam
+  /// Helper untuk mendeteksi nama shift dari keterangan shift atau jam transaksi
   static String getShiftName(dynamic rawCreated, {String? timeStr, String? cashier}) {
-    // 1. PRIORITAS UTAMA: Nama kasir yang tercatat pada transaksi
+    // 1. Jika string kasir menyertakan nama shift secara eksplisit (mis. "Nama (Shift Pagi)")
     if (cashier != null && cashier.trim().isNotEmpty) {
       final c = cashier.toLowerCase();
-      if (c.contains('rian')) return 'Shift Pagi';
-      if (c.contains('siti')) return 'Shift Siang';
-      if (c.contains('budi')) return 'Shift Malam';
+      if (c.contains('shift pagi')) return 'Shift Pagi';
+      if (c.contains('shift siang')) return 'Shift Siang';
+      if (c.contains('shift malam')) return 'Shift Malam';
     }
 
-    // 2. FALLBACK: Jam transaksi jika kasir tidak spesifik
+    // 2. Deteksi berdasarkan jam transaksi
     int? hour;
     if (rawCreated != null) {
       final dt = DateTime.tryParse(rawCreated.toString())?.toLocal();

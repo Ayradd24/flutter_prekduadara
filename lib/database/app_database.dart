@@ -4,6 +4,7 @@ import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
+import '../services/order_state_service.dart';
 
 part 'app_database.g.dart';
 
@@ -32,52 +33,46 @@ class AppDatabase extends _$AppDatabase {
   // Query Ambil Semua Produk
   Future<List<Product>> getAllProducts() => select(products).get();
 
-  // Inisialisasi awal produk jika belum ada data (seeding offline 7 menu final)
-  Future<void> seedInitialData() async {
-    final existing = await getAllProducts();
-    if (existing.isEmpty) {
-      final initialMenus = [
-        const ProductsCompanion(
-          name: Value('Ayam Geprek Bakar + Es Teh'),
-          price: Value(18000),
-          category: Value('Paket Menu'),
-        ),
-        const ProductsCompanion(
-          name: Value('Ayam Geprek Biasa + Es Teh'),
-          price: Value(17000),
-          category: Value('Paket Menu'),
-        ),
-        const ProductsCompanion(
-          name: Value('Ayam Geprek Mozzarella + Es Teh'),
-          price: Value(22000),
-          category: Value('Paket Menu'),
-        ),
-        const ProductsCompanion(
-          name: Value('Ayam Geprek (Tanpa Nasi)'),
-          price: Value(13000),
-          category: Value('Tambahan'),
-        ),
-        const ProductsCompanion(
-          name: Value('Tahu & Tempe Geprek'),
-          price: Value(6000),
-          category: Value('Tambahan'),
-        ),
-        const ProductsCompanion(
-          name: Value('Telur Krispi'),
-          price: Value(5000),
-          category: Value('Tambahan'),
-        ),
-        const ProductsCompanion(
-          name: Value('Jamur Krispi'),
-          price: Value(7000),
-          category: Value('Tambahan'),
-        ),
-      ];
-      for (var item in initialMenus) {
-        await addProduct(item);
+  // Query Ganti Seluruh Cache Produk Lokal dengan data terbaru dari server
+  Future<void> replaceMenuCache(List<MenuItemData> items) async {
+    await transaction(() async {
+      await delete(products).go();
+      if (items.isNotEmpty) {
+        await batch((b) {
+          b.insertAll(
+            products,
+            items
+                .map(
+                  (item) => ProductsCompanion(
+                    name: Value(item.name),
+                    price: Value(item.price),
+                    category: Value(item.category),
+                  ),
+                )
+                .toList(),
+          );
+        });
       }
-    }
+    });
   }
+
+  Future<List<MenuItemData>> getCachedMenuItems() async {
+    final rows = await getAllProducts();
+    return rows
+        .map(
+          (p) => MenuItemData(
+            id: p.id.toString(),
+            title: p.name,
+            category: p.category,
+            price: p.price,
+            imageUrl: OrderStateService.inferFallbackImageForName(p.name),
+          ),
+        )
+        .toList();
+  }
+
+  // Tidak ada seeding menu hardcode; daftar menu disinkronkan penuh dari backend MariaDB.
+  Future<void> seedInitialData() async {}
 }
 
 LazyDatabase _openConnection() {

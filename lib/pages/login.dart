@@ -29,6 +29,7 @@ class _LoginPageState extends State<LoginPage> {
   String? _currentKasirId;
 
   List<KasirModel> _cashiers = [];
+  bool _isLoadingCashiers = true;
   bool _isStartingShift = false;
 
   @override
@@ -42,19 +43,16 @@ class _LoginPageState extends State<LoginPage> {
     final now = DateTime.now();
     final hour = now.hour;
 
+    _currentKasirId = null;
+    _currentKasir = 'Pilih Kasir';
+
     if (hour >= 8 && hour < 12) {
-      _currentKasirId = '#KSR-001';
-      _currentKasir = 'Rian';
       _currentShift = 'Shift Pagi';
       _currentShiftTime = '08:00 – 12:00 WIB';
     } else if (hour >= 12 && hour < 17) {
-      _currentKasirId = '#KSR-002';
-      _currentKasir = 'Siti';
       _currentShift = 'Shift Siang';
       _currentShiftTime = '12:00 – 17:00 WIB';
     } else {
-      _currentKasirId = '#KSR-003';
-      _currentKasir = 'Budi';
       _currentShift = 'Shift Malam';
       _currentShiftTime = '17:00 – 22:00 WIB';
     }
@@ -62,22 +60,33 @@ class _LoginPageState extends State<LoginPage> {
 
   /// Sinkronisasi daftar staf kasir langsung dari backend MariaDB
   Future<void> _loadCashiersFromBackend() async {
+    if (mounted) {
+      setState(() {
+        _isLoadingCashiers = true;
+      });
+    }
     try {
       final list = await ApiService.ambilDaftarKasir();
-      if (list.isNotEmpty && mounted) {
-        setState(() {
-          _cashiers = list;
-        });
+      if (!mounted) return;
+      setState(() {
+        _cashiers = list;
+        _isLoadingCashiers = false;
+      });
 
+      if (list.isNotEmpty) {
         // Pilih kasir secara otomatis sesuai jam/shift yang sedang bekerja saat ini
         final matched = _findBestKasirByHour(list);
-
         if (mounted) {
           _selectKasir(matched);
         }
       }
     } catch (e) {
       debugPrint('Error load cashiers in Login: $e');
+      if (mounted) {
+        setState(() {
+          _isLoadingCashiers = false;
+        });
+      }
     }
   }
 
@@ -227,14 +236,6 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   void _showGantiKasirDialog() {
-    final List<KasirModel> displayList = _cashiers.isNotEmpty
-        ? _cashiers
-        : [
-            KasirModel(id: '#KSR-001', name: 'Rian', shift: 'Shift Pagi (08:00 - 12:00)'),
-            KasirModel(id: '#KSR-002', name: 'Siti', shift: 'Shift Siang (12:00 - 17:00)'),
-            KasirModel(id: '#KSR-003', name: 'Budi', shift: 'Shift Malam (17:00 - 22:00)'),
-          ];
-
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -283,13 +284,73 @@ class _LoginPageState extends State<LoginPage> {
                         onPressed: () async {
                           Navigator.pop(ctx);
                           await _loadCashiersFromBackend();
-                          _showGantiKasirDialog();
+                          if (mounted) _showGantiKasirDialog();
                         },
                       ),
                     ],
                   ),
                   const SizedBox(height: 14),
-                  ...displayList.map((k) {
+                  if (_isLoadingCashiers)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 24),
+                      child: Center(
+                        child: Column(
+                          children: [
+                            CircularProgressIndicator(
+                              strokeWidth: 2.5,
+                              color: darkGreen,
+                            ),
+                            SizedBox(height: 12),
+                            Text(
+                              'Memuat daftar kasir dari server...',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: subTextGrey,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  else if (_cashiers.isEmpty)
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(18),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF9FAFB),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: const Color(0xFFE5E7EB)),
+                      ),
+                      child: Column(
+                        children: [
+                          const Text(
+                            'Daftar kasir belum tersedia dari server. Pastikan perangkat terhubung ke jaringan lalu muat ulang.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: subTextGrey,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          ElevatedButton.icon(
+                            onPressed: () async {
+                              Navigator.pop(ctx);
+                              await _loadCashiersFromBackend();
+                              if (mounted) _showGantiKasirDialog();
+                            },
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: darkGreen,
+                              foregroundColor: Colors.white,
+                            ),
+                            icon: const Icon(Icons.refresh_rounded, size: 18),
+                            label: const Text('Muat Ulang'),
+                          ),
+                        ],
+                      ),
+                    )
+                  else
+                    ..._cashiers.map((k) {
                     final isSelected = (_currentKasirId != null && _currentKasirId == k.id) ||
                         _currentKasir.toLowerCase() == k.shortName.toLowerCase();
                     return Container(

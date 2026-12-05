@@ -22,24 +22,6 @@ const Color subTextGrey = Color(0xFF78716C);
 const Color onlinePillBg = Color(0xFFDCFCE7);
 const Color onlinePillGreen = Color(0xFF15803D);
 
-class ProductMenuItem {
-  final String id;
-  final String name;
-  final String description;
-  final int price;
-  final String category;
-  final String imageUrl;
-
-  ProductMenuItem({
-    required this.id,
-    required this.name,
-    required this.description,
-    required this.price,
-    required this.category,
-    required this.imageUrl,
-  });
-}
-
 class BerandaPage extends StatefulWidget {
   final String? currentKasir;
   final String? currentShift;
@@ -69,66 +51,8 @@ class _BerandaPageState extends State<BerandaPage> {
   bool _isLoadingOmset = true;
   Timer? _omsetTimer;
 
-  static final List<ProductMenuItem> _defaultProducts = [
-    ProductMenuItem(
-      id: '1',
-      name: 'Ayam Geprek Bakar + Es Teh',
-      description: 'Nasi + Ayam Geprek Bakar + Es Teh',
-      price: 18000,
-      category: 'Paket Menu',
-      imageUrl: 'assets/images/geprek_bakar.jpg',
-    ),
-    ProductMenuItem(
-      id: '2',
-      name: 'Ayam Geprek Biasa + Es Teh',
-      description: 'Nasi + Ayam Geprek Biasa + Es Teh',
-      price: 17000,
-      category: 'Paket Menu',
-      imageUrl: 'assets/images/geprek_biasa.jpg',
-    ),
-    ProductMenuItem(
-      id: '3',
-      name: 'Ayam Geprek Mozzarella + Es Teh',
-      description: 'Paket ayam geprek krispi dengan lelehan keju mozzarella, nasi & es teh sepuasnya',
-      price: 22000,
-      category: 'Paket Menu',
-      imageUrl: 'assets/images/geprek_mozzarella.jpg',
-    ),
-    ProductMenuItem(
-      id: '4',
-      name: 'Ayam Geprek (Tanpa Nasi)',
-      description: 'Potongan ayam geprek krispi tanpa nasi',
-      price: 13000,
-      category: 'Tambahan',
-      imageUrl: 'assets/images/geprek_tanpa_nasi.jpg',
-    ),
-    ProductMenuItem(
-      id: '5',
-      name: 'Tahu & Tempe Geprek',
-      description: 'Lauk pendamping tahu dan tempe goreng tepung krispi',
-      price: 6000,
-      category: 'Tambahan',
-      imageUrl: 'assets/images/tahu_tempe.jpg',
-    ),
-    ProductMenuItem(
-      id: '6',
-      name: 'Telur Krispi',
-      description: 'Telur dadar goreng tepung renyah',
-      price: 5000,
-      category: 'Tambahan',
-      imageUrl: 'assets/images/telur_krispi.jpg',
-    ),
-    ProductMenuItem(
-      id: '7',
-      name: 'Jamur Krispi',
-      description: 'Jamur tiram goreng tepung gurih dan renyah',
-      price: 7000,
-      category: 'Tambahan',
-      imageUrl: 'assets/images/jamur_krispi.jpg',
-    ),
-  ];
-
-  late List<ProductMenuItem> _menuProducts;
+  late List<MenuItemData> _menuProducts;
+  bool _isLoadingProducts = false;
   String _selectedCategoryFilter = 'Semua';
 
   String get _effectiveKasir {
@@ -138,10 +62,7 @@ class _BerandaPageState extends State<BerandaPage> {
     if (widget.currentKasir != null && widget.currentKasir!.isNotEmpty && widget.currentKasir != 'Pilih Kasir') {
       return widget.currentKasir!;
     }
-    final hour = DateTime.now().hour;
-    if (hour >= 8 && hour < 12) return 'Rian';
-    if (hour >= 12 && hour < 17) return 'Siti';
-    return 'Budi';
+    return 'Kasir';
   }
 
   String get _effectiveShift {
@@ -166,7 +87,8 @@ class _BerandaPageState extends State<BerandaPage> {
   @override
   void initState() {
     super.initState();
-    _menuProducts = List.from(_defaultProducts);
+    _menuProducts = List<MenuItemData>.from(OrderStateService.menuCatalog);
+    _isLoadingProducts = _menuProducts.isEmpty;
     for (var p in _menuProducts) {
       _itemCounts[p.name] = OrderStateService.getItemCount(p.name);
     }
@@ -176,10 +98,13 @@ class _BerandaPageState extends State<BerandaPage> {
     _currentKasir = widget.currentKasir;
     _currentShift = widget.currentShift;
     if (_currentKasir == null) {
-      SettingsService.getLastKasir().then((saved) {
-        if (saved != null && saved.isNotEmpty && mounted) {
+      SettingsService.getLastKasir().then((saved) async {
+        final resolved = (saved != null && saved.isNotEmpty)
+            ? saved
+            : await SecureStorageService().getCurrentKasir();
+        if (resolved != null && resolved.isNotEmpty && mounted) {
           setState(() {
-            _currentKasir = saved;
+            _currentKasir = resolved;
           });
           _fetchOmsetData();
         }
@@ -304,65 +229,89 @@ class _BerandaPageState extends State<BerandaPage> {
         )}';
   }
 
+  void _applyLoadedProducts(List<MenuItemData> products) {
+    _menuProducts = products;
+    _itemCounts.clear();
+    for (final p in _menuProducts) {
+      _itemCounts[p.name] = OrderStateService.getItemCount(p.name);
+    }
+    for (final entry in OrderStateService.itemCounts.entries) {
+      if (entry.value > 0 && !_itemCounts.containsKey(entry.key)) {
+        _itemCounts[entry.key] = entry.value;
+      }
+    }
+    if (!_availableCategories.contains(_selectedCategoryFilter)) {
+      _selectedCategoryFilter = 'Semua';
+    }
+  }
+
   Future<void> _loadProductsFromDatabase() async {
     try {
-      // 1. Ambil dari endpoint publik backend MariaDB (/api/products)
-      final apiProducts = await ApiService.ambilDaftarProduk();
-      if (mounted && apiProducts.isNotEmpty) {
-        final activeBase = await ApiService.getBaseUrl();
-        setState(() {
-          _menuProducts = apiProducts.map((p) {
-            final name = p['name']?.toString() ?? '';
-            String img = p['image']?.toString() ?? '';
-            if (img.trim().isEmpty) {
-              final lower = name.toLowerCase();
-              if (lower.contains('bakar')) {
-                img = 'assets/images/geprek_bakar.jpg';
-              } else if (lower.contains('mozzarella')) {
-                img = 'assets/images/geprek_mozzarella.jpg';
-              } else if (lower.contains('tanpa nasi')) {
-                img = 'assets/images/geprek_tanpa_nasi.jpg';
-              } else if (lower.contains('biasa')) {
-                img = 'assets/images/geprek_biasa.jpg';
-              } else if (lower.contains('tahu')) {
-                img = 'assets/images/tahu_tempe.jpg';
-              } else if (lower.contains('telur')) {
-                img = 'assets/images/telur_krispi.jpg';
-              } else if (lower.contains('jamur')) {
-                img = 'assets/images/jamur_krispi.jpg';
-              }
-            } else if (img.startsWith('/uploads/') || img.startsWith('uploads/')) {
-              // Langsung resolusikan relative path backend ke URL absolut aktif
-              img = ApiService.resolveImageUrl(img, activeBase);
-            }
-            return ProductMenuItem(
-              id: p['id']?.toString() ?? '',
-              name: name,
-              description: p['description']?.toString() ?? '',
-              price: int.tryParse(p['price']?.toString() ?? '0') ?? 0,
-              category: p['category']?.toString() ?? 'Paket Menu',
-              imageUrl: img,
-            );
-          }).toList();
-          for (var p in _menuProducts) {
-            _itemCounts[p.name] = OrderStateService.getItemCount(p.name);
+      // 1. Jika memori masih kosong, tampilkan cache SQLite lokal lebih dulu (bukan hardcode)
+      if (_menuProducts.isEmpty) {
+        try {
+          final cached = await AppDatabase.instance.getCachedMenuItems();
+          if (mounted && cached.isNotEmpty) {
+            OrderStateService.setMenuCatalog(cached);
+            setState(() {
+              _applyLoadedProducts(cached);
+              _isLoadingProducts = false;
+            });
           }
-        });
+        } catch (e) {
+          debugPrint('Cache SQLite belum tersedia: $e');
+        }
+      }
+
+      // 2. Ambil daftar menu resmi dari backend MariaDB (/api/products)
+      final apiCatalog = await OrderStateService.syncMenuCatalogFromApi();
+      if (apiCatalog != null) {
+        try {
+          await AppDatabase.instance.replaceMenuCache(apiCatalog);
+        } catch (e) {
+          debugPrint('Gagal memperbarui cache SQLite: $e');
+        }
+        if (mounted) {
+          setState(() {
+            _applyLoadedProducts(apiCatalog);
+            _isLoadingProducts = false;
+          });
+        }
         return;
       }
 
-      // 2. Fallback: baca dari local SQLite Drift
-      final dbProducts = await AppDatabase.instance.getAllProducts();
-      if (mounted && dbProducts.isNotEmpty) {
+      // 3. Fallback offline: baca dari cache SQLite Drift (hasil sinkronisasi terakhir)
+      final cachedFallback = await AppDatabase.instance.getCachedMenuItems();
+      if (mounted) {
+        if (cachedFallback.isNotEmpty) {
+          OrderStateService.setMenuCatalog(cachedFallback);
+        }
         setState(() {
-          for (var p in dbProducts) {
-            _itemCounts[p.name] = OrderStateService.getItemCount(p.name);
+          if (cachedFallback.isNotEmpty) {
+            _applyLoadedProducts(cachedFallback);
           }
+          _isLoadingProducts = false;
         });
       }
     } catch (e) {
       debugPrint('Error loading products: $e');
+      if (mounted) {
+        setState(() {
+          _isLoadingProducts = false;
+        });
+      }
     }
+  }
+
+  List<String> get _availableCategories {
+    final categories = <String>{'Semua', 'Paket Menu', 'Tambahan'};
+    for (final p in _menuProducts) {
+      final cat = p.category.trim();
+      if (cat.isNotEmpty) {
+        categories.add(cat);
+      }
+    }
+    return categories.toList();
   }
 
   void _addItem(String name, int price) {
@@ -445,21 +394,82 @@ class _BerandaPageState extends State<BerandaPage> {
                             _buildMenuHeader(),
                             const SizedBox(height: 12),
 
-                            // Daftar Menu Produk Dinamis
-                            ..._menuProducts
-                                .where((p) =>
-                                    _selectedCategoryFilter == 'Semua' ||
-                                    p.category == _selectedCategoryFilter)
-                                .map((p) => Padding(
-                                      padding: const EdgeInsets.only(bottom: 12),
-                                      child: _buildMenuItemCard(
-                                        title: p.name,
-                                        description: p.description,
-                                        price: p.price,
-                                        imageUrl: p.imageUrl,
-                                        category: p.category,
+                            // Daftar Menu Produk Dinamis (100% dari database, tanpa hardcode)
+                            if (_isLoadingProducts && _menuProducts.isEmpty)
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 32,
+                                  horizontal: 16,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: cardWhite,
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(color: warmBorder),
+                                ),
+                                child: const Column(
+                                  children: [
+                                    SizedBox(
+                                      width: 24,
+                                      height: 24,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2.5,
+                                        color: deepForestGreen,
                                       ),
-                                    )),
+                                    ),
+                                    SizedBox(height: 12),
+                                    Text(
+                                      'Memuat daftar menu dari server...',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                        color: subTextGrey,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              )
+                            else if (_menuProducts.isEmpty)
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 28,
+                                  horizontal: 16,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: cardWhite,
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(color: warmBorder),
+                                ),
+                                child: const Text(
+                                  'Belum ada daftar menu tersedia. Tambahkan menu melalui web admin lalu tarik layar ke bawah untuk memuat ulang.',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w500,
+                                    color: subTextGrey,
+                                  ),
+                                ),
+                              )
+                            else
+                              ..._menuProducts
+                                  .where((p) =>
+                                      _selectedCategoryFilter == 'Semua' ||
+                                      p.category.trim().toLowerCase() ==
+                                          _selectedCategoryFilter
+                                              .trim()
+                                              .toLowerCase())
+                                  .map((p) => Padding(
+                                        padding:
+                                            const EdgeInsets.only(bottom: 12),
+                                        child: _buildMenuItemCard(
+                                          title: p.name,
+                                          description: p.description,
+                                          price: p.price,
+                                          imageUrl: p.imageUrl,
+                                          category: p.category,
+                                        ),
+                                      )),
                           ],
                         ),
                       ),
@@ -901,11 +911,11 @@ class _BerandaPageState extends State<BerandaPage> {
           ),
         ),
         const SizedBox(height: 12),
-        // Filter Kategori (Semua, Paket Menu, Tambahan)
+        // Filter Kategori Dinamis (Semua, Paket Menu, Tambahan, dan kategori lain dari web)
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Row(
-            children: ['Semua', 'Paket Menu', 'Tambahan'].map((cat) {
+            children: _availableCategories.map((cat) {
               final isSel = _selectedCategoryFilter == cat;
               return Padding(
                 padding: const EdgeInsets.only(right: 8),
@@ -1132,7 +1142,26 @@ class _BerandaPageState extends State<BerandaPage> {
       );
     }
 
-    // 2. Gambar dari server backend (Network)
+    // 2. Data URI base64 (gambar menu yang diunggah dari web dashboard)
+    if (trimmed.startsWith('data:image/')) {
+      try {
+        final dataBytes = Uri.parse(trimmed).data?.contentAsBytes();
+        if (dataBytes != null && dataBytes.isNotEmpty) {
+          return Image.memory(
+            dataBytes,
+            fit: BoxFit.cover,
+            cacheWidth: 160,
+            cacheHeight: 160,
+            errorBuilder: (context, error, stackTrace) => _buildFoodPlaceholder(),
+          );
+        }
+      } catch (e) {
+        debugPrint('⚠️ Gagal decode gambar base64 menu: $e');
+      }
+      return _buildFoodPlaceholder();
+    }
+
+    // 3. Gambar dari server backend (Network)
     final networkUrl = ApiService.resolveImageUrl(trimmed);
 
     return Image.network(
@@ -1163,10 +1192,13 @@ class _BerandaPageState extends State<BerandaPage> {
     final totalCount = _itemCounts.values.fold(0, (sum, count) => sum + count);
     final bool hasOrder = totalCount > 0;
     int totalPrice = 0;
-    for (var product in _menuProducts) {
-      final count = _itemCounts[product.name] ?? 0;
-      totalPrice += count * product.price;
-    }
+    _itemCounts.forEach((title, count) {
+      if (count <= 0) return;
+      final matched = OrderStateService.findMenuItem(title, _menuProducts);
+      if (matched != null) {
+        totalPrice += count * matched.price;
+      }
+    });
 
     return Container(
       width: double.infinity,
@@ -1221,7 +1253,8 @@ class _BerandaPageState extends State<BerandaPage> {
             context,
             MaterialPageRoute(
               builder: (context) => TransaksiPage(
-                initialItemCounts: _itemCounts,
+                initialItemCounts: Map<String, int>.from(_itemCounts),
+                initialMenuItems: List<MenuItemData>.from(_menuProducts),
                 currentKasir: _effectiveKasir,
                 currentShift: _effectiveShift,
               ),
@@ -1237,11 +1270,21 @@ class _BerandaPageState extends State<BerandaPage> {
               });
             } else {
               setState(() {
+                _menuProducts = List<MenuItemData>.from(
+                  OrderStateService.menuCatalog,
+                );
+                _itemCounts.clear();
                 for (var p in _menuProducts) {
                   _itemCounts[p.name] = OrderStateService.getItemCount(p.name);
                 }
+                for (var entry in OrderStateService.itemCounts.entries) {
+                  if (entry.value > 0 && !_itemCounts.containsKey(entry.key)) {
+                    _itemCounts[entry.key] = entry.value;
+                  }
+                }
               });
             }
+            _loadProductsFromDatabase();
           }
         },
         style: ElevatedButton.styleFrom(

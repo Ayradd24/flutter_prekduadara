@@ -1,3 +1,4 @@
+import 'dart:ui' show Color;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
@@ -12,6 +13,10 @@ class NotificationService {
   static const String _channelDescription =
       'Notifikasi sistem saat transaksi pembayaran PrekDuaDara berhasil';
 
+  static const String androidSmallIcon = 'ic_stat_prekduadara';
+  static const String androidLargeIcon = 'ic_notification_large';
+  static const Color androidAccentColor = Color(0xFF153B2B);
+
   static bool _isInitialized = false;
 
   /// Inisialisasi plugin notifikasi lokal, izin Android 13+, dan channel heads-up.
@@ -20,7 +25,7 @@ class NotificationService {
 
     try {
       const AndroidInitializationSettings androidSettings =
-          AndroidInitializationSettings('@mipmap/ic_launcher');
+          AndroidInitializationSettings(androidSmallIcon);
 
       const DarwinInitializationSettings iosSettings =
           DarwinInitializationSettings(
@@ -105,7 +110,9 @@ class NotificationService {
         _channelId,
         _channelName,
         channelDescription: _channelDescription,
-        icon: '@mipmap/ic_launcher',
+        icon: androidSmallIcon,
+        largeIcon: const DrawableResourceAndroidBitmap(androidLargeIcon),
+        color: androidAccentColor,
         importance: Importance.max,
         priority: Priority.max,
         playSound: true,

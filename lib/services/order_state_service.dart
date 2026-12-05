@@ -1,9 +1,36 @@
+import 'api_service.dart';
+
+/// Model data menu yang digunakan bersama antara Beranda, Transaksi, dan katalog backend.
+class MenuItemData {
+  final String id;
+  final String title;
+  final String category;
+  final int price;
+  final int? originalPrice;
+  final String imageUrl;
+  final String description;
+
+  const MenuItemData({
+    required this.id,
+    required this.title,
+    required this.category,
+    required this.price,
+    this.originalPrice,
+    required this.imageUrl,
+    this.description = '',
+  });
+
+  String get name => title;
+}
+
 /// Service singleton untuk menyimpan state keranjang / pesanan aktif
-/// agar tidak hilang saat kasir berpindah halaman melalui AppDrawer atau navigasi lainnya.
+/// serta katalog menu yang disinkronkan dari backend agar tidak hilang saat berpindah halaman.
 class OrderStateService {
   static final OrderStateService _instance = OrderStateService._internal();
   factory OrderStateService() => _instance;
   OrderStateService._internal();
+
+  static List<MenuItemData> _menuCatalog = [];
 
   /// Jumlah pesanan per menu (misal: {'Ayam Geprek Bakar + Es Teh': 2})
   static final Map<String, int> _itemCounts = {};
@@ -16,6 +43,102 @@ class OrderStateService {
 
   /// Catatan pesanan opsional aktif
   static String _notes = '';
+
+  static List<MenuItemData> get menuCatalog => List.unmodifiable(_menuCatalog);
+
+  static void setMenuCatalog(List<MenuItemData> items) {
+    _menuCatalog = List<MenuItemData>.from(items);
+  }
+
+  static void resetMenuCatalog() {
+    _menuCatalog = [];
+  }
+
+  /// Menentukan gambar asset fallback berdasarkan nama menu jika kolom gambar di backend kosong.
+  static String inferFallbackImageForName(String name) {
+    final lower = name.toLowerCase();
+    if (lower.contains('bakar')) return 'assets/images/geprek_bakar.jpg';
+    if (lower.contains('mozzarella') || lower.contains('mozarella')) {
+      return 'assets/images/geprek_mozzarella.jpg';
+    }
+    if (lower.contains('tanpa nasi')) {
+      return 'assets/images/geprek_tanpa_nasi.jpg';
+    }
+    if (lower.contains('biasa')) return 'assets/images/geprek_biasa.jpg';
+    if (lower.contains('tahu') || lower.contains('tempe')) {
+      return 'assets/images/tahu_tempe.jpg';
+    }
+    if (lower.contains('telur')) return 'assets/images/telur_krispi.jpg';
+    if (lower.contains('jamur')) return 'assets/images/jamur_krispi.jpg';
+    return '';
+  }
+
+  /// Konversi JSON item dari /api/products menjadi MenuItemData yang siap pakai di Beranda & Transaksi.
+  static MenuItemData mapApiProductToMenuItem(
+    Map<String, dynamic> p, {
+    String? activeBaseUrl,
+  }) {
+    final name = (p['name'] ?? p['title'])?.toString() ?? '';
+    String img = (p['image'] ?? p['image_url'])?.toString().trim() ?? '';
+    if (img.isEmpty) {
+      img = inferFallbackImageForName(name);
+    } else if (!img.startsWith('assets/') &&
+        !img.startsWith('http://') &&
+        !img.startsWith('https://') &&
+        !img.startsWith('data:image/')) {
+      img = ApiService.resolveImageUrl(img, activeBaseUrl);
+    }
+
+    final parsedPrice = num.tryParse(p['price']?.toString() ?? '0')?.round() ?? 0;
+    final rawCategory = p['category']?.toString().trim() ?? '';
+
+    return MenuItemData(
+      id: p['id']?.toString() ?? '',
+      title: name,
+      category: rawCategory.isNotEmpty ? rawCategory : 'Paket Menu',
+      price: parsedPrice,
+      imageUrl: img,
+      description: p['description']?.toString() ?? '',
+    );
+  }
+
+  /// Sinkronkan katalog menu resmi dari /api/products dan simpan di memori aplikasi.
+  /// Mengembalikan null jika request API gagal/offline.
+  static Future<List<MenuItemData>?> syncMenuCatalogFromApi() async {
+    final apiProducts = await ApiService.fetchProductsResult();
+    if (apiProducts == null) return null;
+
+    final activeBase = await ApiService.getBaseUrl();
+    final mapped = apiProducts
+        .map((p) => mapApiProductToMenuItem(p, activeBaseUrl: activeBase))
+        .where((item) => item.title.trim().isNotEmpty)
+        .toList();
+
+    setMenuCatalog(mapped);
+    return mapped;
+  }
+
+  /// Cari menu pada katalog berdasarkan judul persis, lalu fallback ke pencocokan case-insensitive.
+  static MenuItemData? findMenuItem(
+    String title, [
+    List<MenuItemData>? customCatalog,
+  ]) {
+    final candidates = <MenuItemData>[
+      ...?customCatalog,
+      ..._menuCatalog,
+    ];
+
+    for (final item in candidates) {
+      if (item.title == title) return item;
+    }
+
+    final normalizedTarget = title.trim().toLowerCase();
+    for (final item in candidates) {
+      if (item.title.trim().toLowerCase() == normalizedTarget) return item;
+    }
+
+    return null;
+  }
 
   static Map<String, int> get itemCounts => Map.unmodifiable(_itemCounts);
 
