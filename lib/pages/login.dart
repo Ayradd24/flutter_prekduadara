@@ -6,7 +6,20 @@ import '../services/settings_service.dart';
 import 'beranda.dart';
 
 class LoginPage extends StatefulWidget {
-  const LoginPage({super.key});
+  final Future<List<KasirModel>> Function()? fetchCashiers;
+  final Future<Map<String, dynamic>> Function(
+    String cashier,
+    String? cashierId,
+    String passkey,
+  )? onVerifyPasskey;
+  final Future<void> Function(String kasir, String shift)? onSaveSession;
+
+  const LoginPage({
+    super.key,
+    this.fetchCashiers,
+    this.onVerifyPasskey,
+    this.onSaveSession,
+  });
 
   @override
   State<LoginPage> createState() => _LoginPageState();
@@ -58,34 +71,56 @@ class _LoginPageState extends State<LoginPage> {
     }
   }
 
-  /// Sinkronisasi daftar staf kasir langsung dari backend MariaDB
-  Future<void> _loadCashiersFromBackend() async {
-    if (mounted) {
+  /// Sinkronisasi daftar staf kasir aktif langsung dari backend MariaDB
+  Future<void> _loadCashiersFromBackend({
+    bool silent = false,
+    VoidCallback? onUpdated,
+  }) async {
+    if (!silent && mounted) {
       setState(() {
         _isLoadingCashiers = true;
       });
+      onUpdated?.call();
     }
     try {
-      final list = await ApiService.ambilDaftarKasir();
+      final list = await (widget.fetchCashiers?.call() ??
+          ApiService.ambilDaftarKasir());
       if (!mounted) return;
-      setState(() {
-        _cashiers = list;
-        _isLoadingCashiers = false;
-      });
 
-      if (list.isNotEmpty) {
-        // Pilih kasir secara otomatis sesuai jam/shift yang sedang bekerja saat ini
-        final matched = _findBestKasirByHour(list);
-        if (mounted) {
-          _selectKasir(matched);
-        }
+      final activeCashiers = list.where((c) => c.isActive).toList();
+      KasirModel? nextSelected;
+      if (activeCashiers.isNotEmpty) {
+        final existingIdx = activeCashiers.indexWhere(
+          (c) =>
+              (_currentKasirId != null && c.id == _currentKasirId) ||
+              c.shortName.toLowerCase() == _currentKasir.toLowerCase(),
+        );
+        nextSelected = existingIdx >= 0
+            ? activeCashiers[existingIdx]
+            : _findBestKasirByHour(activeCashiers);
       }
+
+      setState(() {
+        _cashiers = activeCashiers;
+        _isLoadingCashiers = false;
+        if (nextSelected != null) {
+          _currentKasirId = nextSelected.id;
+          _currentKasir = nextSelected.shortName;
+          _currentShift = nextSelected.shiftName;
+          _currentShiftTime = nextSelected.shiftHours;
+        } else {
+          _currentKasirId = null;
+          _currentKasir = 'Pilih Kasir';
+        }
+      });
+      onUpdated?.call();
     } catch (e) {
       debugPrint('Error load cashiers in Login: $e');
       if (mounted) {
         setState(() {
           _isLoadingCashiers = false;
         });
+        onUpdated?.call();
       }
     }
   }
@@ -161,24 +196,38 @@ class _LoginPageState extends State<LoginPage> {
       return;
     }
 
+    final verifyPasskey = widget.onVerifyPasskey ??
+        (cashier, cashierId, passkey) => ApiService.loginKasir(
+              cashier,
+              cashierId: cashierId,
+              passkey: passkey,
+            );
+
+    final verified = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogCtx) => _PasskeyDialog(
+        cashierName: _currentKasir,
+        cashierId: _currentKasirId,
+        shiftName: _currentShift,
+        onVerify: verifyPasskey,
+      ),
+    );
+
+    if (verified != true || !mounted) return;
+
     setState(() => _isStartingShift = true);
 
     try {
-      // Simpan sesi kasir aktif ke SecureStorage & SharedPreferences
-      await SecureStorageService().saveSession(
-        kasir: _currentKasir,
-        shift: _currentShift,
-      );
-      await SettingsService.setLastKasir(_currentKasir);
-
-      // Sinkronkan status live ke server agar tampil "Aktif Melayani" (non-blocking bila offline)
-      try {
-        await ApiService.loginKasir(_currentKasir).timeout(
-          const Duration(seconds: 6),
-          onTimeout: () => false,
+      // Simpan sesi kasir aktif ke SecureStorage & SharedPreferences setelah passkey terverifikasi
+      if (widget.onSaveSession != null) {
+        await widget.onSaveSession!(_currentKasir, _currentShift);
+      } else {
+        await SecureStorageService().saveSession(
+          kasir: _currentKasir,
+          shift: _currentShift,
         );
-      } catch (e) {
-        debugPrint('Sinkronisasi loginKasir dilewati: $e');
+        await SettingsService.setLastKasir(_currentKasir);
       }
 
       if (!mounted) return;
@@ -236,6 +285,8 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   void _showGantiKasirDialog() {
+    bool didTriggerRefresh = false;
+
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -244,183 +295,249 @@ class _LoginPageState extends State<LoginPage> {
       ),
       backgroundColor: Colors.white,
       builder: (ctx) {
-        return SafeArea(
-          child: Padding(
-            padding: EdgeInsets.only(
-              left: 20,
-              right: 20,
-              top: 20,
-              bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
-            ),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        return StatefulBuilder(
+          builder: (sheetCtx, setSheetState) {
+            if (!didTriggerRefresh) {
+              didTriggerRefresh = true;
+              Future.microtask(() {
+                _loadCashiersFromBackend(
+                  silent: _cashiers.isNotEmpty,
+                  onUpdated: () {
+                    if (sheetCtx.mounted) {
+                      setSheetState(() {});
+                    }
+                  },
+                );
+              });
+            }
+
+            final activeCashiers =
+                _cashiers.where((c) => c.isActive).toList();
+
+            return SafeArea(
+              child: Padding(
+                padding: EdgeInsets.only(
+                  left: 20,
+                  right: 20,
+                  top: 20,
+                  bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
+                ),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(
-                            'Pilih Kasir Bertugas',
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w900,
-                              color: textDark,
-                            ),
-                          ),
-                          SizedBox(height: 2),
-                          Text(
-                            'Tersinkronisasi dengan sistem',
-                            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: subTextGrey),
-                          ),
-                        ],
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.refresh_rounded, color: darkGreen),
-                        tooltip: 'Muat ulang dari server',
-                        onPressed: () async {
-                          Navigator.pop(ctx);
-                          await _loadCashiersFromBackend();
-                          if (mounted) _showGantiKasirDialog();
-                        },
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  if (_isLoadingCashiers)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 24),
-                      child: Center(
-                        child: Column(
-                          children: [
-                            CircularProgressIndicator(
-                              strokeWidth: 2.5,
-                              color: darkGreen,
-                            ),
-                            SizedBox(height: 12),
-                            Text(
-                              'Memuat daftar kasir dari server...',
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: subTextGrey,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    )
-                  else if (_cashiers.isEmpty)
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(18),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF9FAFB),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: const Color(0xFFE5E7EB)),
-                      ),
-                      child: Column(
-                        children: [
-                          const Text(
-                            'Daftar kasir belum tersedia dari server. Pastikan perangkat terhubung ke jaringan lalu muat ulang.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: subTextGrey,
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          ElevatedButton.icon(
-                            onPressed: () async {
-                              Navigator.pop(ctx);
-                              await _loadCashiersFromBackend();
-                              if (mounted) _showGantiKasirDialog();
-                            },
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: darkGreen,
-                              foregroundColor: Colors.white,
-                            ),
-                            icon: const Icon(Icons.refresh_rounded, size: 18),
-                            label: const Text('Muat Ulang'),
-                          ),
-                        ],
-                      ),
-                    )
-                  else
-                    ..._cashiers.map((k) {
-                    final isSelected = (_currentKasirId != null && _currentKasirId == k.id) ||
-                        _currentKasir.toLowerCase() == k.shortName.toLowerCase();
-                    return Container(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      decoration: BoxDecoration(
-                        color: isSelected ? const Color(0xFFEBF7EE) : const Color(0xFFF9FAFB),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                          color: isSelected ? darkGreen : const Color(0xFFE5E7EB),
-                          width: isSelected ? 1.5 : 1,
-                        ),
-                      ),
-                      child: ListTile(
-                        leading: Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: isSelected ? darkGreen : const Color(0xFFE5E7EB),
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(
-                            Icons.person_rounded,
-                            color: isSelected ? Colors.white : const Color(0xFF4B5563),
-                            size: 20,
-                          ),
-                        ),
-                        title: Row(
-                          children: [
-                            Text(
-                              k.name,
-                              style: TextStyle(
-                                fontWeight: FontWeight.w800,
-                                color: isSelected ? darkGreen : textDark,
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFE5E7EB),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                k.id,
-                                style: const TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFF374151),
+                          const Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Pilih Kasir Bertugas',
+                                style: TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w900,
+                                  color: textDark,
                                 ),
                               ),
+                              SizedBox(height: 2),
+                              Text(
+                                'Hanya menampilkan kasir dengan akses aktif',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: subTextGrey,
+                                ),
+                              ),
+                            ],
+                          ),
+                          IconButton(
+                            icon: const Icon(
+                              Icons.refresh_rounded,
+                              color: darkGreen,
                             ),
-                          ],
-                        ),
-                        subtitle: Text(
-                          '${k.shiftName} • ${k.shiftHours}',
-                          style: const TextStyle(fontSize: 12, color: subTextGrey),
-                        ),
-                        trailing: isSelected
-                            ? const Icon(Icons.check_circle_rounded, color: darkGreen, size: 22)
-                            : null,
-                        onTap: () {
-                          _selectKasir(k);
-                          Navigator.pop(ctx);
-                        },
+                            tooltip: 'Muat ulang dari server',
+                            onPressed: () {
+                              _loadCashiersFromBackend(
+                                onUpdated: () {
+                                  if (sheetCtx.mounted) {
+                                    setSheetState(() {});
+                                  }
+                                },
+                              );
+                            },
+                          ),
+                        ],
                       ),
-                    );
-                  }),
-                ],
+                      const SizedBox(height: 14),
+                      if (_isLoadingCashiers)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 24),
+                          child: Center(
+                            child: Column(
+                              children: [
+                                CircularProgressIndicator(
+                                  strokeWidth: 2.5,
+                                  color: darkGreen,
+                                ),
+                                SizedBox(height: 12),
+                                Text(
+                                  'Memuat daftar kasir dari server...',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: subTextGrey,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        )
+                      else if (activeCashiers.isEmpty)
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(18),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF9FAFB),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: const Color(0xFFE5E7EB),
+                            ),
+                          ),
+                          child: Column(
+                            children: [
+                              const Text(
+                                'Belum ada kasir aktif yang tersedia. Pastikan koneksi aktif dan saklar Akses Aktif kasir sudah dinyalakan di web admin.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: subTextGrey,
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              ElevatedButton.icon(
+                                onPressed: () {
+                                  _loadCashiersFromBackend(
+                                    onUpdated: () {
+                                      if (sheetCtx.mounted) {
+                                        setSheetState(() {});
+                                      }
+                                    },
+                                  );
+                                },
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: darkGreen,
+                                  foregroundColor: Colors.white,
+                                ),
+                                icon: const Icon(
+                                  Icons.refresh_rounded,
+                                  size: 18,
+                                ),
+                                label: const Text('Muat Ulang'),
+                              ),
+                            ],
+                          ),
+                        )
+                      else
+                        ...activeCashiers.map((k) {
+                          final isSelected = (_currentKasirId != null &&
+                                  _currentKasirId == k.id) ||
+                              _currentKasir.toLowerCase() ==
+                                  k.shortName.toLowerCase();
+                          return Container(
+                            margin: const EdgeInsets.only(bottom: 8),
+                            decoration: BoxDecoration(
+                              color: isSelected
+                                  ? const Color(0xFFEBF7EE)
+                                  : const Color(0xFFF9FAFB),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: isSelected
+                                    ? darkGreen
+                                    : const Color(0xFFE5E7EB),
+                                width: isSelected ? 1.5 : 1,
+                              ),
+                            ),
+                            child: Material(
+                              color: Colors.transparent,
+                              borderRadius: BorderRadius.circular(14),
+                              clipBehavior: Clip.antiAlias,
+                              child: ListTile(
+                                leading: Container(
+                                  padding: const EdgeInsets.all(8),
+                                  decoration: BoxDecoration(
+                                    color: isSelected
+                                        ? darkGreen
+                                        : const Color(0xFFE5E7EB),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: Icon(
+                                    Icons.person_rounded,
+                                    color: isSelected
+                                        ? Colors.white
+                                        : const Color(0xFF4B5563),
+                                    size: 20,
+                                  ),
+                                ),
+                                title: Row(
+                                  children: [
+                                    Text(
+                                      k.name,
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        color: isSelected ? darkGreen : textDark,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFE5E7EB),
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Text(
+                                        k.id,
+                                        style: const TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.bold,
+                                          color: Color(0xFF374151),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                subtitle: Text(
+                                  '${k.shiftName} • ${k.shiftHours}',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: subTextGrey,
+                                  ),
+                                ),
+                                trailing: isSelected
+                                    ? const Icon(
+                                        Icons.check_circle_rounded,
+                                        color: darkGreen,
+                                        size: 22,
+                                      )
+                                    : null,
+                                onTap: () {
+                                  _selectKasir(k);
+                                  Navigator.pop(ctx);
+                                },
+                              ),
+                            ),
+                          );
+                        }),
+                    ],
+                  ),
+                ),
               ),
-            ),
-          ),
+            );
+          },
         );
       },
     );
@@ -795,6 +912,317 @@ class _LoginPageState extends State<LoginPage> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _PasskeyDialog extends StatefulWidget {
+  final String cashierName;
+  final String? cashierId;
+  final String shiftName;
+  final Future<Map<String, dynamic>> Function(
+    String cashier,
+    String? cashierId,
+    String passkey,
+  ) onVerify;
+
+  const _PasskeyDialog({
+    required this.cashierName,
+    required this.cashierId,
+    required this.shiftName,
+    required this.onVerify,
+  });
+
+  @override
+  State<_PasskeyDialog> createState() => _PasskeyDialogState();
+}
+
+class _PasskeyDialogState extends State<_PasskeyDialog> {
+  final TextEditingController _passkeyController = TextEditingController();
+  bool _obscurePasskey = true;
+  bool _isSubmitting = false;
+  String? _errorMessage;
+
+  @override
+  void dispose() {
+    _passkeyController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submitPasskey() async {
+    if (_isSubmitting) return;
+
+    final passkey = _passkeyController.text.replaceAll(RegExp(r'\D'), '');
+    if (!RegExp(r'^\d{6}$').hasMatch(passkey)) {
+      setState(() {
+        _errorMessage = 'Passkey kasir wajib 6 digit angka.';
+      });
+      return;
+    }
+
+    setState(() {
+      _isSubmitting = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final result = await widget
+          .onVerify(widget.cashierName, widget.cashierId, passkey)
+          .timeout(
+            const Duration(seconds: 7),
+            onTimeout: () => {
+              'success': false,
+              'message': 'Waktu verifikasi passkey habis. Coba lagi.',
+            },
+          );
+
+      if (!mounted) return;
+
+      if (result['success'] == true) {
+        Navigator.of(context).pop(true);
+        return;
+      }
+
+      final msg = result['message']?.toString().trim();
+      setState(() {
+        _isSubmitting = false;
+        _errorMessage = (msg != null && msg.isNotEmpty)
+            ? msg
+            : 'Passkey tidak sesuai. Silakan coba lagi.';
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _isSubmitting = false;
+        _errorMessage = 'Gagal memverifikasi passkey. Periksa koneksi server.';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(22),
+      ),
+      titlePadding: const EdgeInsets.fromLTRB(22, 22, 22, 8),
+      contentPadding: const EdgeInsets.fromLTRB(22, 8, 22, 8),
+      actionsPadding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+      title: Row(
+        children: [
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFF3E0),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Icon(
+              Icons.lock_outline_rounded,
+              color: Color(0xFFEA8E18),
+              size: 22,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Masukkan Passkey Kasir',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF2C1B18),
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '${widget.cashierName} • ${widget.shiftName}',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: Color(0xFF6D5D55),
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Masukkan 6 digit angka passkey untuk memulai shift kasir.',
+              style: TextStyle(
+                fontSize: 12.5,
+                color: Color(0xFF5D4037),
+              ),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              key: const Key('passkey_input_field'),
+              controller: _passkeyController,
+              autofocus: true,
+              enabled: !_isSubmitting,
+              keyboardType: TextInputType.number,
+              obscureText: _obscurePasskey,
+              maxLength: 6,
+              textAlign: TextAlign.center,
+              textInputAction: TextInputAction.done,
+              style: const TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 6,
+                color: Color(0xFF2C1B18),
+              ),
+              onChanged: (value) {
+                final digitsOnly = value.replaceAll(RegExp(r'\D'), '');
+                final clipped = digitsOnly.length > 6
+                    ? digitsOnly.substring(0, 6)
+                    : digitsOnly;
+                if (clipped != value) {
+                  _passkeyController.value = TextEditingValue(
+                    text: clipped,
+                    selection: TextSelection.collapsed(offset: clipped.length),
+                  );
+                }
+                if (_errorMessage != null) {
+                  setState(() => _errorMessage = null);
+                }
+              },
+              onSubmitted: (_) => _submitPasskey(),
+              decoration: InputDecoration(
+                counterText: '',
+                hintText: '••••••',
+                hintStyle: const TextStyle(
+                  color: Color(0xFFBDBDBD),
+                  letterSpacing: 6,
+                ),
+                filled: true,
+                fillColor: const Color(0xFFFAF7F2),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 14,
+                ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: const BorderSide(color: Color(0xFFE0D6CC)),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: const BorderSide(color: Color(0xFFE0D6CC)),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: const BorderSide(
+                    color: Color(0xFFEA8E18),
+                    width: 1.8,
+                  ),
+                ),
+                suffixIcon: IconButton(
+                  key: const Key('passkey_visibility_toggle'),
+                  tooltip:
+                      _obscurePasskey ? 'Lihat Passkey' : 'Sembunyikan Passkey',
+                  onPressed: _isSubmitting
+                      ? null
+                      : () {
+                          setState(() {
+                            _obscurePasskey = !_obscurePasskey;
+                          });
+                        },
+                  icon: Icon(
+                    _obscurePasskey
+                        ? Icons.visibility_rounded
+                        : Icons.visibility_off_rounded,
+                    color: const Color(0xFF6D5D55),
+                  ),
+                ),
+              ),
+            ),
+            if (_errorMessage != null) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 9,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFEE2E2),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFFCA5A5)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.error_outline_rounded,
+                      size: 16,
+                      color: Color(0xFFB91C1C),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _errorMessage!,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFFB91C1C),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed:
+              _isSubmitting ? null : () => Navigator.of(context).pop(false),
+          child: const Text(
+            'Batal',
+            style: TextStyle(
+              fontWeight: FontWeight.w600,
+              color: Color(0xFF6D5D55),
+            ),
+          ),
+        ),
+        ElevatedButton(
+          key: const Key('passkey_submit_button'),
+          onPressed: _isSubmitting ? null : _submitPasskey,
+          style: ElevatedButton.styleFrom(
+            backgroundColor: const Color(0xFFEA8E18),
+            foregroundColor: Colors.white,
+            elevation: 0,
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+          ),
+          child: _isSubmitting
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.2,
+                    color: Colors.white,
+                  ),
+                )
+              : const Text(
+                  'Masuk Shift',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+        ),
+      ],
     );
   }
 }

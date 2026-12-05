@@ -453,8 +453,12 @@ class ApiService {
     }
   }
 
-  /// Tandai kasir sedang aktif melayani (login shift) di backend MariaDB
-  static Future<bool> loginKasir(String cashierNameOrId) async {
+  /// Verifikasi passkey kasir & tandai sedang aktif melayani (login shift) di backend MariaDB
+  static Future<Map<String, dynamic>> loginKasir(
+    String cashierNameOrId, {
+    String? cashierId,
+    required String passkey,
+  }) async {
     for (int attempt = 0; attempt < 2; attempt++) {
       final activeBase = await getBaseUrl();
       try {
@@ -463,20 +467,53 @@ class ApiService {
             .post(
               url,
               headers: {'Content-Type': 'application/json'},
-              body: jsonEncode({'cashier': cashierNameOrId}),
+              body: jsonEncode({
+                'cashier': cashierNameOrId,
+                if (cashierId != null && cashierId.isNotEmpty) 'id': cashierId,
+                'passkey': passkey,
+              }),
             )
-            .timeout(const Duration(seconds: 5));
-        if (response.statusCode == 200) {
+            .timeout(const Duration(seconds: 6));
+
+        Map<String, dynamic>? decoded;
+        try {
+          final parsed = jsonDecode(response.body);
+          if (parsed is Map<String, dynamic>) {
+            decoded = parsed;
+          }
+        } catch (_) {}
+
+        if (response.statusCode == 200 &&
+            (decoded == null || decoded['success'] != false)) {
           debugPrint('✅ Kasir $cashierNameOrId berhasil login aktif di backend MariaDB ($activeBase)');
-          return true;
+          return {
+            'success': true,
+            'message':
+                decoded?['message']?.toString() ?? 'Login kasir berhasil.',
+            'data': decoded?['data'],
+          };
         }
+
         debugPrint('⚠️ loginKasir HTTP ${response.statusCode}: ${response.body}');
+        if (response.statusCode >= 400 &&
+            response.statusCode < 500 &&
+            decoded != null) {
+          return {
+            'success': false,
+            'message': decoded['message']?.toString() ??
+                'Passkey tidak sesuai atau akun kasir tidak aktif.',
+          };
+        }
       } catch (e) {
         debugPrint('⚠️ Gagal login kasir (attempt ${attempt + 1}) via $activeBase: $e');
       }
       _workingBaseUrl = null;
     }
-    return false;
+    return {
+      'success': false,
+      'message':
+          'Tidak dapat terhubung ke server untuk memverifikasi passkey.',
+    };
   }
 
   /// Tandai kasir selesai shift / standby di backend MariaDB
@@ -905,7 +942,9 @@ class KasirModel {
       roleTitle: json['roleTitle']?.toString() ?? 'Kasir',
       shift: json['shift']?.toString() ?? 'Shift Pagi (08:00 - 12:00)',
       statusLive: json['statusLive']?.toString() ?? 'Standby / Rehat',
-      isActive: json['isActive'] == true || json['isActive'] == 1,
+      isActive: json['isActive'] == true ||
+          json['isActive'] == 1 ||
+          json['isActive'] == '1',
     );
   }
 
