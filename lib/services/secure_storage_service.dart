@@ -63,6 +63,30 @@ class SecureStorageService {
     return _readSafe(_keyCurrentShift);
   }
 
+  /// Membaca sesi kasir aktif yang tersimpan (token, nama kasir, dan shift).
+  /// Mengembalikan null jika kasir belum login atau sudah Tutup Shift.
+  Future<({String token, String kasir, String shift})?> getSavedSession() async {
+    final token = await getAuthToken();
+    final kasir = await getCurrentKasir();
+    final shift = await getCurrentShift();
+
+    if (token == null ||
+        token.trim().isEmpty ||
+        kasir == null ||
+        kasir.trim().isEmpty ||
+        kasir.trim() == 'Pilih Kasir') {
+      return null;
+    }
+
+    return (
+      token: token.trim(),
+      kasir: kasir.trim(),
+      shift: (shift != null && shift.trim().isNotEmpty)
+          ? shift.trim()
+          : 'Shift Pagi',
+    );
+  }
+
   // Menghapus Sesi/Token saat kasir menutup shift / logout
   Future<void> deleteAuthToken() async {
     try {

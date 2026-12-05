@@ -530,10 +530,12 @@ class ApiService {
         }
       }
 
-      // Jika kasir ini ditemukan di database tapi statusnya sudah Standby / Off
+      // Jika kasir ini ditemukan di database, cek status aktifnya;
+      // jika daftar kasir dari server berhasil dimuat tapi kasir tidak ada lagi, anggap nonaktif.
       if (matched != null) {
         return matched.statusLive == 'Aktif Melayani' && matched.isActive;
       }
+      return false;
     } catch (_) {}
     return true;
   }

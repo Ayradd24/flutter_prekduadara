@@ -1,10 +1,25 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../config/app_version.dart';
+import '../services/api_service.dart';
+import '../services/secure_storage_service.dart';
+import '../services/settings_service.dart';
+import 'beranda.dart';
 import 'login.dart';
 
+typedef SavedSessionRecord = ({String token, String kasir, String shift});
+
 class SplashScreen extends StatefulWidget {
-  const SplashScreen({super.key});
+  final Future<SavedSessionRecord?> Function()? loadSavedSession;
+  final Future<bool> Function(String kasir)? checkKasirActive;
+  final Future<void> Function()? clearSavedSession;
+
+  const SplashScreen({
+    super.key,
+    this.loadSavedSession,
+    this.checkKasirActive,
+    this.clearSavedSession,
+  });
 
   @override
   State<SplashScreen> createState() => _SplashScreenState();
@@ -17,6 +32,7 @@ class _SplashScreenState extends State<SplashScreen>
   late Animation<double> _logoFadeAnimation;
   late Animation<Offset> _textSlideAnimation;
   late Animation<double> _textFadeAnimation;
+  late final Future<Widget> _targetPageFuture;
   Timer? _navigationTimer;
 
   @override
@@ -63,7 +79,37 @@ class _SplashScreenState extends State<SplashScreen>
     );
 
     _controller.forward();
+    _targetPageFuture = _resolveInitialPage();
     _handleNavigation();
+  }
+
+  Future<Widget> _resolveInitialPage() async {
+    try {
+      final session = await (widget.loadSavedSession?.call() ??
+          SecureStorageService().getSavedSession());
+      if (session == null) {
+        return const LoginPage();
+      }
+
+      final isActive = await (widget.checkKasirActive?.call(session.kasir) ??
+              ApiService.isKasirActive(session.kasir))
+          .timeout(const Duration(seconds: 3), onTimeout: () => true);
+
+      if (!isActive) {
+        await (widget.clearSavedSession?.call() ??
+            SecureStorageService().deleteAuthToken());
+        return const LoginPage();
+      }
+
+      await SettingsService.setLastKasir(session.kasir);
+      return BerandaPage(
+        currentKasir: session.kasir,
+        currentShift: session.shift,
+      );
+    } catch (e) {
+      debugPrint('Error memulihkan sesi di SplashScreen: $e');
+      return const LoginPage();
+    }
   }
 
   @override
@@ -75,15 +121,14 @@ class _SplashScreenState extends State<SplashScreen>
 
   void _handleNavigation() {
     // Tahan splash screen selama 2.5 detik agar seluruh animasi tampil nyaman
-    _navigationTimer = Timer(const Duration(milliseconds: 2500), () {
+    _navigationTimer = Timer(const Duration(milliseconds: 2500), () async {
+      final targetPage = await _targetPageFuture;
       if (!mounted) return;
 
-      // Selalu masuk ke Halaman Login Kasir terlebih dahulu setelah splash
       Navigator.of(context).pushReplacement(
         PageRouteBuilder(
           transitionDuration: const Duration(milliseconds: 600),
-          pageBuilder: (context, animation, secondaryAnimation) =>
-              const LoginPage(),
+          pageBuilder: (context, animation, secondaryAnimation) => targetPage,
           transitionsBuilder: (context, animation, secondaryAnimation, child) {
             return FadeTransition(opacity: animation, child: child);
           },

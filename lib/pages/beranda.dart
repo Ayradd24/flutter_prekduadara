@@ -172,9 +172,12 @@ class _BerandaPageState extends State<BerandaPage> {
           }
         }
 
-        if (matched != null && matched.name != current && matched.shortName != current) {
+        if (matched != null &&
+            (matched.name != current && matched.shortName != current ||
+                matched.shiftName != _effectiveShift)) {
           setState(() {
             _currentKasir = matched!.name;
+            _currentShift = matched.shiftName;
           });
           await SettingsService.setLastKasir(matched.name);
         }
