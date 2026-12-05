@@ -116,6 +116,7 @@ class _BerandaPageState extends State<BerandaPage> {
     _omsetTimer = Timer.periodic(const Duration(seconds: 8), (_) {
       if (mounted) {
         _fetchOmsetData();
+        _loadProductsFromDatabase();
         _checkActiveSession();
       }
     });
@@ -266,12 +267,16 @@ class _BerandaPageState extends State<BerandaPage> {
       // 2. Ambil daftar menu resmi dari backend MariaDB (/api/products)
       final apiCatalog = await OrderStateService.syncMenuCatalogFromApi();
       if (apiCatalog != null) {
-        try {
-          await AppDatabase.instance.replaceMenuCache(apiCatalog);
-        } catch (e) {
-          debugPrint('Gagal memperbarui cache SQLite: $e');
+        final hasCatalogChanged =
+            !OrderStateService.catalogsMatch(_menuProducts, apiCatalog);
+        if (hasCatalogChanged) {
+          try {
+            await AppDatabase.instance.replaceMenuCache(apiCatalog);
+          } catch (e) {
+            debugPrint('Gagal memperbarui cache SQLite: $e');
+          }
         }
-        if (mounted) {
+        if (mounted && (hasCatalogChanged || _isLoadingProducts)) {
           setState(() {
             _applyLoadedProducts(apiCatalog);
             _isLoadingProducts = false;

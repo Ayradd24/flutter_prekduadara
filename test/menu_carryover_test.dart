@@ -40,6 +40,37 @@ void main() {
     );
   });
 
+  test('OrderStateService.sortMenuCatalog sorts by sortOrder ascending', () {
+    final sorted = OrderStateService.sortMenuCatalog([
+      OrderStateService.mapApiProductToMenuItem({
+        'id': 1,
+        'name': 'Menu Ketiga',
+        'price': 10000,
+        'category': 'Paket Menu',
+        'sort_order': 3,
+      }),
+      OrderStateService.mapApiProductToMenuItem({
+        'id': 2,
+        'name': 'Menu Pertama',
+        'price': 12000,
+        'category': 'Paket Menu',
+        'sort_order': 1,
+      }),
+      OrderStateService.mapApiProductToMenuItem({
+        'id': 3,
+        'name': 'Menu Kedua',
+        'price': 11000,
+        'category': 'Tambahan',
+        'sort_order': 2,
+      }),
+    ]);
+
+    expect(
+      sorted.map((item) => item.title).toList(),
+      equals(['Menu Pertama', 'Menu Kedua', 'Menu Ketiga']),
+    );
+  });
+
   testWidgets('TransaksiPage carries over web-added menu via initialMenuItems', (
     WidgetTester tester,
   ) async {

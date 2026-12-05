@@ -9,6 +9,7 @@ class MenuItemData {
   final int? originalPrice;
   final String imageUrl;
   final String description;
+  final int sortOrder;
 
   const MenuItemData({
     required this.id,
@@ -18,6 +19,7 @@ class MenuItemData {
     this.originalPrice,
     required this.imageUrl,
     this.description = '',
+    this.sortOrder = 0,
   });
 
   String get name => title;
@@ -90,6 +92,8 @@ class OrderStateService {
     }
 
     final parsedPrice = num.tryParse(p['price']?.toString() ?? '0')?.round() ?? 0;
+    final parsedSortOrder =
+        num.tryParse(p['sort_order']?.toString() ?? '0')?.round() ?? 0;
     final rawCategory = p['category']?.toString().trim() ?? '';
 
     return MenuItemData(
@@ -99,7 +103,43 @@ class OrderStateService {
       price: parsedPrice,
       imageUrl: img,
       description: p['description']?.toString() ?? '',
+      sortOrder: parsedSortOrder,
     );
+  }
+
+  /// Urutkan daftar menu secara stabil berdasarkan sortOrder (nilai > 0 didahulukan),
+  /// lalu pertahankan urutan asli dari server jika sortOrder sama.
+  static List<MenuItemData> sortMenuCatalog(List<MenuItemData> items) {
+    final indexed = items.asMap().entries.toList();
+    indexed.sort((a, b) {
+      final aHasOrder = a.value.sortOrder > 0 ? 0 : 1;
+      final bHasOrder = b.value.sortOrder > 0 ? 0 : 1;
+      if (aHasOrder != bHasOrder) return aHasOrder.compareTo(bHasOrder);
+      if (a.value.sortOrder != b.value.sortOrder) {
+        return a.value.sortOrder.compareTo(b.value.sortOrder);
+      }
+      return a.key.compareTo(b.key);
+    });
+    return indexed.map((e) => e.value).toList();
+  }
+
+  /// Cek apakah dua katalog menu memiliki isi dan urutan yang identik.
+  static bool catalogsMatch(List<MenuItemData> a, List<MenuItemData> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      final itemA = a[i];
+      final itemB = b[i];
+      if (itemA.id != itemB.id ||
+          itemA.title != itemB.title ||
+          itemA.category != itemB.category ||
+          itemA.price != itemB.price ||
+          itemA.imageUrl != itemB.imageUrl ||
+          itemA.description != itemB.description ||
+          itemA.sortOrder != itemB.sortOrder) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /// Sinkronkan katalog menu resmi dari /api/products dan simpan di memori aplikasi.
@@ -109,10 +149,12 @@ class OrderStateService {
     if (apiProducts == null) return null;
 
     final activeBase = await ApiService.getBaseUrl();
-    final mapped = apiProducts
-        .map((p) => mapApiProductToMenuItem(p, activeBaseUrl: activeBase))
-        .where((item) => item.title.trim().isNotEmpty)
-        .toList();
+    final mapped = sortMenuCatalog(
+      apiProducts
+          .map((p) => mapApiProductToMenuItem(p, activeBaseUrl: activeBase))
+          .where((item) => item.title.trim().isNotEmpty)
+          .toList(),
+    );
 
     setMenuCatalog(mapped);
     return mapped;

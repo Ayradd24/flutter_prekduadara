@@ -30,8 +30,9 @@ class AppDatabase extends _$AppDatabase {
   Future<int> addProduct(ProductsCompanion entry) =>
       into(products).insert(entry);
 
-  // Query Ambil Semua Produk
-  Future<List<Product>> getAllProducts() => select(products).get();
+  // Query Ambil Semua Produk terurut sesuai urutan penyimpanan sinkronisasi
+  Future<List<Product>> getAllProducts() =>
+      (select(products)..orderBy([(t) => OrderingTerm.asc(t.id)])).get();
 
   // Query Ganti Seluruh Cache Produk Lokal dengan data terbaru dari server
   Future<void> replaceMenuCache(List<MenuItemData> items) async {
