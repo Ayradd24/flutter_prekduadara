@@ -203,7 +203,7 @@ class _LoginPageState extends State<LoginPage> {
               passkey: passkey,
             );
 
-    final verified = await showDialog<bool>(
+    final verifyResult = await showDialog<Map<String, dynamic>?>(
       context: context,
       barrierDismissible: false,
       builder: (dialogCtx) => _PasskeyDialog(
@@ -214,7 +214,17 @@ class _LoginPageState extends State<LoginPage> {
       ),
     );
 
-    if (verified != true || !mounted) return;
+    if (verifyResult == null || verifyResult['success'] != true || !mounted) {
+      return;
+    }
+
+    int? verifiedPasskeyVersion;
+    final rawData = verifyResult['data'];
+    if (rawData is Map) {
+      final rawPv = rawData['passkeyVersion'] ?? rawData['passkey_version'];
+      verifiedPasskeyVersion =
+          rawPv is int ? rawPv : int.tryParse(rawPv?.toString() ?? '');
+    }
 
     setState(() => _isStartingShift = true);
 
@@ -226,6 +236,7 @@ class _LoginPageState extends State<LoginPage> {
         await SecureStorageService().saveSession(
           kasir: _currentKasir,
           shift: _currentShift,
+          passkeyVersion: verifiedPasskeyVersion,
         );
         await SettingsService.setLastKasir(_currentKasir);
       }
@@ -979,7 +990,7 @@ class _PasskeyDialogState extends State<_PasskeyDialog> {
       if (!mounted) return;
 
       if (result['success'] == true) {
-        Navigator.of(context).pop(true);
+        Navigator.of(context).pop(result);
         return;
       }
 
@@ -1187,7 +1198,7 @@ class _PasskeyDialogState extends State<_PasskeyDialog> {
       actions: [
         TextButton(
           onPressed:
-              _isSubmitting ? null : () => Navigator.of(context).pop(false),
+              _isSubmitting ? null : () => Navigator.of(context).pop(null),
           child: const Text(
             'Batal',
             style: TextStyle(

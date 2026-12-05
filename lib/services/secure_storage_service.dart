@@ -8,6 +8,7 @@ class SecureStorageService {
   static const _keyAuthToken = 'user_auth_token';
   static const _keyCurrentKasir = 'current_kasir';
   static const _keyCurrentShift = 'current_shift';
+  static const _keyPasskeyVersion = 'current_passkey_version';
 
   Future<void> _writeSafe(String key, String value) async {
     try {
@@ -44,13 +45,31 @@ class SecureStorageService {
   }
 
   // Menyimpan info sesi kasir aktif
-  Future<void> saveSession({required String kasir, required String shift}) async {
+  Future<void> saveSession({
+    required String kasir,
+    required String shift,
+    int? passkeyVersion,
+  }) async {
     await _writeSafe(_keyCurrentKasir, kasir);
     await _writeSafe(_keyCurrentShift, shift);
+    if (passkeyVersion != null && passkeyVersion > 0) {
+      await _writeSafe(_keyPasskeyVersion, passkeyVersion.toString());
+    } else {
+      try {
+        await _storage.delete(key: _keyPasskeyVersion);
+      } catch (_) {}
+    }
     await _writeSafe(
       _keyAuthToken,
       'token_${kasir.toLowerCase()}_${DateTime.now().millisecondsSinceEpoch}',
     );
+  }
+
+  // Membaca versi passkey saat sesi dimulai
+  Future<int?> getPasskeyVersion() async {
+    final raw = await _readSafe(_keyPasskeyVersion);
+    if (raw == null || raw.trim().isEmpty) return null;
+    return int.tryParse(raw.trim());
   }
 
   // Membaca kasir aktif
@@ -93,6 +112,7 @@ class SecureStorageService {
       await _storage.delete(key: _keyAuthToken);
       await _storage.delete(key: _keyCurrentKasir);
       await _storage.delete(key: _keyCurrentShift);
+      await _storage.delete(key: _keyPasskeyVersion);
     } catch (e) {
       debugPrint('SecureStorage delete error: $e');
     }

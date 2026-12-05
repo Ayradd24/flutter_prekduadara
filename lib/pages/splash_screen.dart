@@ -91,8 +91,14 @@ class _SplashScreenState extends State<SplashScreen>
         return const LoginPage();
       }
 
+      final expectedPasskeyVersion = widget.checkKasirActive == null
+          ? await SecureStorageService().getPasskeyVersion()
+          : null;
       final isActive = await (widget.checkKasirActive?.call(session.kasir) ??
-              ApiService.isKasirActive(session.kasir))
+              ApiService.isKasirActive(
+                session.kasir,
+                expectedPasskeyVersion: expectedPasskeyVersion,
+              ))
           .timeout(const Duration(seconds: 3), onTimeout: () => true);
 
       if (!isActive) {

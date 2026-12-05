@@ -545,8 +545,26 @@ class ApiService {
     return false;
   }
 
-  /// Cek apakah kasir tertentu masih berstatus 'Aktif Melayani' di database
-  static Future<bool> isKasirActive(String? cashierNameOrId) async {
+  /// Evaluasi validitas status aktif & versi passkey untuk satu entri kasir
+  static bool isMatchedKasirSessionValid(
+    KasirModel kasir, {
+    int? expectedPasskeyVersion,
+  }) {
+    if (!kasir.isActive || kasir.statusLive != 'Aktif Melayani') {
+      return false;
+    }
+    if (expectedPasskeyVersion != null &&
+        kasir.passkeyVersion != expectedPasskeyVersion) {
+      return false;
+    }
+    return true;
+  }
+
+  /// Cek apakah kasir tertentu masih berstatus 'Aktif Melayani' dan versi passkey cocok di database
+  static Future<bool> isKasirActive(
+    String? cashierNameOrId, {
+    int? expectedPasskeyVersion,
+  }) async {
     if (cashierNameOrId == null || cashierNameOrId.trim().isEmpty) return true;
     try {
       final list = await ambilDaftarKasir();
@@ -567,10 +585,13 @@ class ApiService {
         }
       }
 
-      // Jika kasir ini ditemukan di database, cek status aktifnya;
+      // Jika kasir ini ditemukan di database, cek status aktif & versi passkey-nya;
       // jika daftar kasir dari server berhasil dimuat tapi kasir tidak ada lagi, anggap nonaktif.
       if (matched != null) {
-        return matched.statusLive == 'Aktif Melayani' && matched.isActive;
+        return isMatchedKasirSessionValid(
+          matched,
+          expectedPasskeyVersion: expectedPasskeyVersion,
+        );
       }
       return false;
     } catch (_) {}
@@ -921,6 +942,7 @@ class KasirModel {
   final String shift;
   final String statusLive;
   final bool isActive;
+  final int passkeyVersion;
 
   KasirModel({
     required this.id,
@@ -930,9 +952,12 @@ class KasirModel {
     required this.shift,
     this.statusLive = 'Standby / Rehat',
     this.isActive = true,
+    this.passkeyVersion = 1,
   });
 
   factory KasirModel.fromJson(Map<String, dynamic> json) {
+    final rawPv = json['passkeyVersion'] ?? json['passkey_version'];
+    final parsedPv = rawPv is int ? rawPv : int.tryParse(rawPv?.toString() ?? '');
     return KasirModel(
       id: json['id']?.toString() ?? '',
       dbId: json['dbId'] is int
@@ -945,6 +970,7 @@ class KasirModel {
       isActive: json['isActive'] == true ||
           json['isActive'] == 1 ||
           json['isActive'] == '1',
+      passkeyVersion: (parsedPv != null && parsedPv > 0) ? parsedPv : 1,
     );
   }
 

@@ -5,9 +5,9 @@ import '../database/app_database.dart';
 import '../services/api_service.dart';
 import '../services/order_state_service.dart';
 import '../services/secure_storage_service.dart';
+import '../services/session_guard.dart';
 import '../services/settings_service.dart';
 import '../widget/app_drawer.dart';
-import 'login.dart';
 import 'transaksi.dart';
 import 'log_transaksi.dart';
 
@@ -25,18 +25,27 @@ const Color onlinePillGreen = Color(0xFF15803D);
 class BerandaPage extends StatefulWidget {
   final String? currentKasir;
   final String? currentShift;
+  final Future<bool> Function(String cashier, int? expectedPasskeyVersion)?
+      checkSessionActive;
+  final Future<int?> Function()? readPasskeyVersion;
+  final Future<void> Function()? clearSession;
+  final Duration sessionCheckInterval;
 
   const BerandaPage({
     super.key,
     this.currentKasir,
     this.currentShift,
+    this.checkSessionActive,
+    this.readPasskeyVersion,
+    this.clearSession,
+    this.sessionCheckInterval = const Duration(seconds: 5),
   });
 
   @override
   State<BerandaPage> createState() => _BerandaPageState();
 }
 
-class _BerandaPageState extends State<BerandaPage> {
+class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
   String? _currentKasir;
@@ -50,6 +59,7 @@ class _BerandaPageState extends State<BerandaPage> {
   int _qrisCount = 0;
   bool _isLoadingOmset = true;
   Timer? _omsetTimer;
+  Timer? _sessionTimer;
 
   late List<MenuItemData> _menuProducts;
   bool _isLoadingProducts = false;
@@ -87,6 +97,7 @@ class _BerandaPageState extends State<BerandaPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _menuProducts = List<MenuItemData>.from(OrderStateService.menuCatalog);
     _isLoadingProducts = _menuProducts.isEmpty;
     for (var p in _menuProducts) {
@@ -117,43 +128,48 @@ class _BerandaPageState extends State<BerandaPage> {
       if (mounted) {
         _fetchOmsetData();
         _loadProductsFromDatabase();
+      }
+    });
+    _sessionTimer = Timer.periodic(widget.sessionCheckInterval, (_) {
+      if (mounted) {
         _checkActiveSession();
       }
     });
   }
 
   bool _isAutoRedirecting = false;
-  int _sessionCheckTicks = 0;
 
-  /// Cek berkala apakah sesi kasir di perangkat ini telah ditutup dari device lain atau web
-  Future<void> _checkActiveSession() async {
-    if (_isAutoRedirecting || !mounted) return;
-    _sessionCheckTicks++;
-    if (_sessionCheckTicks < 2) return;
+  bool get _hasResolvedKasir =>
+      (_currentKasir != null &&
+          _currentKasir!.isNotEmpty &&
+          _currentKasir != 'Pilih Kasir') ||
+      (widget.currentKasir != null &&
+          widget.currentKasir!.isNotEmpty &&
+          widget.currentKasir != 'Pilih Kasir');
 
-    final isActive = await ApiService.isKasirActive(_effectiveKasir);
-    if (!isActive && mounted && !_isAutoRedirecting) {
-      _isAutoRedirecting = true;
-      _omsetTimer?.cancel();
-      OrderStateService.clearOrder();
-      await SecureStorageService().deleteAuthToken();
-      if (!mounted) return;
-
-      Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
-        MaterialPageRoute(builder: (_) => const LoginPage()),
-        (route) => false,
-      );
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Shift $_effectiveKasir telah ditutup dari perangkat lain.',
-          ),
-          backgroundColor: const Color(0xFFDC2626),
-          duration: const Duration(seconds: 3),
-        ),
-      );
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      _checkActiveSession();
     }
+  }
+
+  /// Cek berkala apakah sesi kasir di perangkat ini telah ditutup atau passkey diperbarui
+  Future<void> _checkActiveSession() async {
+    if (_isAutoRedirecting || !mounted || !_hasResolvedKasir) return;
+
+    await SessionGuard.checkAndForceLogoutIfInvalid(
+      context: context,
+      cashierName: _effectiveKasir,
+      checkSessionActive: widget.checkSessionActive,
+      readPasskeyVersion: widget.readPasskeyVersion,
+      clearSession: widget.clearSession,
+      beforeRedirect: () {
+        _isAutoRedirecting = true;
+        _omsetTimer?.cancel();
+        _sessionTimer?.cancel();
+      },
+    );
   }
 
   /// Sinkronisasi daftar staf kasir langsung dari backend MariaDB
@@ -189,7 +205,9 @@ class _BerandaPageState extends State<BerandaPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _omsetTimer?.cancel();
+    _sessionTimer?.cancel();
     super.dispose();
   }
 

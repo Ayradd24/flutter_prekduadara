@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -9,6 +10,8 @@ import '../services/notification_service.dart';
 import '../services/order_state_service.dart';
 export '../services/order_state_service.dart' show MenuItemData;
 import '../services/receipt_service.dart';
+import '../services/secure_storage_service.dart';
+import '../services/session_guard.dart';
 import '../services/settings_service.dart';
 
 // Palette warna konsisten identitas web PrekDuaDara (selaras dengan Beranda)
@@ -120,6 +123,11 @@ class TransaksiPage extends StatefulWidget {
   final List<MenuItemData>? initialMenuItems;
   final String? currentKasir;
   final String? currentShift;
+  final Future<bool> Function(String cashier, int? expectedPasskeyVersion)?
+      checkSessionActive;
+  final Future<int?> Function()? readPasskeyVersion;
+  final Future<void> Function()? clearSession;
+  final Duration sessionCheckInterval;
 
   const TransaksiPage({
     super.key,
@@ -127,13 +135,18 @@ class TransaksiPage extends StatefulWidget {
     this.initialMenuItems,
     this.currentKasir,
     this.currentShift,
+    this.checkSessionActive,
+    this.readPasskeyVersion,
+    this.clearSession,
+    this.sessionCheckInterval = const Duration(seconds: 5),
   });
 
   @override
   State<TransaksiPage> createState() => _TransaksiPageState();
 }
 
-class _TransaksiPageState extends State<TransaksiPage> {
+class _TransaksiPageState extends State<TransaksiPage>
+    with WidgetsBindingObserver {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   String _orderType = 'dine_in'; // 'dine_in' atau 'takeaway'
   String _paymentMethod = 'Tunai';
@@ -142,10 +155,32 @@ class _TransaksiPageState extends State<TransaksiPage> {
   StoreSettingsConfig _storeSettings = const StoreSettingsConfig();
   late List<MenuItemData> _allMenuItems;
   final Map<String, int> _initialCounts = {};
+  Timer? _sessionTimer;
+  bool _isAutoRedirecting = false;
+  String? _resolvedKasir;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _resolvedKasir = (widget.currentKasir != null &&
+            widget.currentKasir!.trim().isNotEmpty &&
+            widget.currentKasir != 'Pilih Kasir')
+        ? widget.currentKasir!.trim()
+        : null;
+    if (_resolvedKasir == null) {
+      SettingsService.getLastKasir().then((saved) async {
+        final fallback = (saved != null && saved.trim().isNotEmpty)
+            ? saved.trim()
+            : await SecureStorageService().getCurrentKasir();
+        if (mounted &&
+            fallback != null &&
+            fallback.trim().isNotEmpty &&
+            fallback != 'Pilih Kasir') {
+          setState(() => _resolvedKasir = fallback.trim());
+        }
+      });
+    }
     _orderType = OrderStateService.orderType;
     _orderNotes = OrderStateService.notes;
     if (widget.initialMenuItems != null && widget.initialMenuItems!.isNotEmpty) {
@@ -164,6 +199,47 @@ class _TransaksiPageState extends State<TransaksiPage> {
     _syncOrderedItemsFromCatalog();
     _loadStoreSettings();
     _refreshMenuCatalog();
+    _sessionTimer = Timer.periodic(widget.sessionCheckInterval, (_) {
+      if (mounted) {
+        _checkActiveSession();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _sessionTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      _checkActiveSession();
+    }
+  }
+
+  Future<void> _checkActiveSession() async {
+    final cashierName = _resolvedKasir;
+    if (_isAutoRedirecting ||
+        !mounted ||
+        cashierName == null ||
+        cashierName.isEmpty) {
+      return;
+    }
+
+    await SessionGuard.checkAndForceLogoutIfInvalid(
+      context: context,
+      cashierName: cashierName,
+      checkSessionActive: widget.checkSessionActive,
+      readPasskeyVersion: widget.readPasskeyVersion,
+      clearSession: widget.clearSession,
+      beforeRedirect: () {
+        _isAutoRedirecting = true;
+        _sessionTimer?.cancel();
+      },
+    );
   }
 
   void _syncOrderedItemsFromCatalog() {

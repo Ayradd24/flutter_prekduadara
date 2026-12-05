@@ -6,6 +6,7 @@ import '../services/api_service.dart';
 import '../services/order_state_service.dart';
 import '../services/receipt_service.dart';
 import '../services/secure_storage_service.dart';
+import '../services/session_guard.dart';
 import '../services/settings_service.dart';
 import '../widget/app_drawer.dart';
 import 'login.dart';
@@ -88,18 +89,28 @@ class TransactionItem {
 class LogTransaksiPage extends StatefulWidget {
   final String? currentKasir;
   final String? currentShift;
+  final Future<bool> Function(String cashier, int? expectedPasskeyVersion)?
+      checkSessionActive;
+  final Future<int?> Function()? readPasskeyVersion;
+  final Future<void> Function()? clearSession;
+  final Duration sessionCheckInterval;
 
   const LogTransaksiPage({
     super.key,
     this.currentKasir,
     this.currentShift,
+    this.checkSessionActive,
+    this.readPasskeyVersion,
+    this.clearSession,
+    this.sessionCheckInterval = const Duration(seconds: 5),
   });
 
   @override
   State<LogTransaksiPage> createState() => _LogTransaksiPageState();
 }
 
-class _LogTransaksiPageState extends State<LogTransaksiPage> {
+class _LogTransaksiPageState extends State<LogTransaksiPage>
+    with WidgetsBindingObserver {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   String _selectedFilter = 'Semua';
   String _periodFilter = 'Saat Ini'; // 'Saat Ini' (pendapatan shift aktif) atau 'Hari Ini' (pendapatan hari itu)
@@ -134,12 +145,19 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
   int get _qrisCount => _periodFilter == 'Saat Ini' ? _shiftQrisCount : _todayQrisCount;
 
   Timer? _refreshTimer;
+  Timer? _sessionTimer;
 
   @override
   void initState() {
     super.initState();
-    SettingsService.getLastKasir().then((k) {
-      if (k != null && mounted) setState(() => _savedKasir = k);
+    WidgetsBinding.instance.addObserver(this);
+    SettingsService.getLastKasir().then((k) async {
+      final resolved = (k != null && k.isNotEmpty)
+          ? k
+          : await SecureStorageService().getCurrentKasir();
+      if (resolved != null && resolved.isNotEmpty && mounted) {
+        setState(() => _savedKasir = resolved);
+      }
     });
     ApiService.ambilPengaturanToko().then((cfg) {
       if (mounted) setState(() => _storeSettings = cfg);
@@ -148,48 +166,55 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
     _refreshTimer = Timer.periodic(const Duration(seconds: 8), (_) {
       if (mounted) {
         _fetchTransactions();
+      }
+    });
+    _sessionTimer = Timer.periodic(widget.sessionCheckInterval, (_) {
+      if (mounted) {
         _checkActiveSession();
       }
     });
   }
 
   bool _isAutoRedirecting = false;
-  int _sessionCheckTicks = 0;
 
-  /// Cek berkala apakah sesi kasir di perangkat ini telah ditutup dari device lain atau web
-  Future<void> _checkActiveSession() async {
-    if (_isAutoRedirecting || !mounted) return;
-    _sessionCheckTicks++;
-    if (_sessionCheckTicks < 2) return;
+  bool get _hasResolvedKasir =>
+      (widget.currentKasir != null &&
+          widget.currentKasir!.isNotEmpty &&
+          widget.currentKasir != 'Pilih Kasir') ||
+      (_savedKasir != null &&
+          _savedKasir!.isNotEmpty &&
+          _savedKasir != 'Pilih Kasir');
 
-    final isActive = await ApiService.isKasirActive(_effectiveKasir);
-    if (!isActive && mounted && !_isAutoRedirecting) {
-      _isAutoRedirecting = true;
-      _refreshTimer?.cancel();
-      OrderStateService.clearOrder();
-      await SecureStorageService().deleteAuthToken();
-      if (!mounted) return;
-
-      Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
-        MaterialPageRoute(builder: (_) => const LoginPage()),
-        (route) => false,
-      );
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Shift $_effectiveKasir telah ditutup dari perangkat lain.',
-          ),
-          backgroundColor: const Color(0xFFDC2626),
-          duration: const Duration(seconds: 3),
-        ),
-      );
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      _checkActiveSession();
     }
+  }
+
+  /// Cek berkala apakah sesi kasir di perangkat ini telah ditutup atau passkey diperbarui
+  Future<void> _checkActiveSession() async {
+    if (_isAutoRedirecting || !mounted || !_hasResolvedKasir) return;
+
+    await SessionGuard.checkAndForceLogoutIfInvalid(
+      context: context,
+      cashierName: _effectiveKasir,
+      checkSessionActive: widget.checkSessionActive,
+      readPasskeyVersion: widget.readPasskeyVersion,
+      clearSession: widget.clearSession,
+      beforeRedirect: () {
+        _isAutoRedirecting = true;
+        _refreshTimer?.cancel();
+        _sessionTimer?.cancel();
+      },
+    );
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _refreshTimer?.cancel();
+    _sessionTimer?.cancel();
     super.dispose();
   }
 
