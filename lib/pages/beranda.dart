@@ -7,17 +7,20 @@ import '../services/order_state_service.dart';
 import '../services/secure_storage_service.dart';
 import '../services/settings_service.dart';
 import '../widget/app_drawer.dart';
-import 'Login.dart';
-import 'Transaksi.dart';
-import 'LogTransaksi.dart';
+import 'login.dart';
+import 'transaksi.dart';
+import 'log_transaksi.dart';
 
-// Palette warna konsisten tema PrekDuaDara
-const Color bgYellow = Color(0xFFFBBF24);
-const Color primaryGreen = Color(0xFF1E6F38);
-const Color ribbonOrange = Color(0xFFE57E25);
-const Color textDark = Color(0xFF111111);
-const Color subTextGrey = Color(0xFF6B7280);
-const Color qrisBlue = Color(0xFF2563EB);
+// Palette warna konsisten identitas web PrekDuaDara
+const Color warmCream = Color(0xFFF7F5EE);
+const Color cardWhite = Color(0xFFFFFFFF);
+const Color warmBorder = Color(0xFFEAE6DF);
+const Color deepForestGreen = Color(0xFF153B2B);
+const Color warmTerracotta = Color(0xFFD96B27);
+const Color textDark = Color(0xFF1C1917);
+const Color subTextGrey = Color(0xFF78716C);
+const Color onlinePillBg = Color(0xFFDCFCE7);
+const Color onlinePillGreen = Color(0xFF15803D);
 
 class ProductMenuItem {
   final String id;
@@ -393,7 +396,7 @@ class _BerandaPageState extends State<BerandaPage> {
       ),
       child: Scaffold(
         key: _scaffoldKey,
-        backgroundColor: bgYellow,
+        backgroundColor: warmCream,
         endDrawer: AppDrawer(
           currentPage: 'beranda',
           currentKasir: _effectiveKasir,
@@ -401,16 +404,9 @@ class _BerandaPageState extends State<BerandaPage> {
         ),
         body: Stack(
           children: [
-            // Background Decorative Graphics (Diagonal Orange Ribbons)
-            Positioned.fill(
-              child: CustomPaint(
-                painter: _BerandaBackgroundPainter(),
-              ),
-            ),
-
             Column(
               children: [
-                // 1. Top Bar / Header (Putih memanjang sampai menutupi status bar)
+                // 1. Top Bar / Header (Putih bersih dengan border hangat tipis)
                 _buildHeader(),
 
                 // 2. Main Scrollable Content
@@ -422,17 +418,17 @@ class _BerandaPageState extends State<BerandaPage> {
                         await _fetchOmsetData();
                         await _loadProductsFromDatabase();
                       },
-                      color: primaryGreen,
-                      backgroundColor: Colors.white,
+                      color: deepForestGreen,
+                      backgroundColor: cardWhite,
                       child: SingleChildScrollView(
                         physics: const AlwaysScrollableScrollPhysics(
                           parent: BouncingScrollPhysics(),
                         ),
                         padding: EdgeInsets.fromLTRB(
                           16,
-                          12,
+                          14,
                           16,
-                          _hasOrder ? 100 : 24,
+                          _hasOrder ? 104 : 24,
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -443,13 +439,13 @@ class _BerandaPageState extends State<BerandaPage> {
 
                             // Omset Shift Card
                             _buildOmsetCard(),
-                            const SizedBox(height: 16),
+                            const SizedBox(height: 18),
 
                             // Menu Section Header
                             _buildMenuHeader(),
                             const SizedBox(height: 12),
 
-                            // Daftar Menu Produk Dinamis (7 Menu)
+                            // Daftar Menu Produk Dinamis
                             ..._menuProducts
                                 .where((p) =>
                                     _selectedCategoryFilter == 'Semua' ||
@@ -502,12 +498,17 @@ class _BerandaPageState extends State<BerandaPage> {
   Widget _buildHeader() {
     final topPadding = MediaQuery.of(context).padding.top;
     return Container(
-      color: Colors.white,
+      decoration: const BoxDecoration(
+        color: cardWhite,
+        border: Border(
+          bottom: BorderSide(color: warmBorder, width: 1),
+        ),
+      ),
       padding: EdgeInsets.only(
         top: topPadding > 0 ? topPadding + 8 : 12,
         bottom: 12,
         left: 18,
-        right: 18,
+        right: 12,
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -515,9 +516,11 @@ class _BerandaPageState extends State<BerandaPage> {
           const Text(
             'Beranda',
             style: TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.w900,
-              color: textDark,
+              fontFamily: 'serif',
+              fontFamilyFallback: ['Georgia', 'Times New Roman', 'serif'],
+              fontSize: 25,
+              fontWeight: FontWeight.w700,
+              color: deepForestGreen,
               letterSpacing: -0.3,
             ),
           ),
@@ -536,56 +539,60 @@ class _BerandaPageState extends State<BerandaPage> {
     final namaKasir = _effectiveKasir.replaceAll(RegExp(r'\s*\(.*?\)'), '').trim();
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        color: cardWhite,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: warmBorder, width: 1),
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Row(
-            children: [
-              Container(
-                width: 8,
-                height: 8,
-                decoration: const BoxDecoration(
-                  color: primaryGreen,
-                  shape: BoxShape.circle,
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              color: onlinePillBg,
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox(
+                  width: 7,
+                  height: 7,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: onlinePillGreen,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              const Text(
-                'Online',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: textDark,
+                SizedBox(width: 6),
+                Text(
+                  'Online',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: onlinePillGreen,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
             decoration: BoxDecoration(
-              color: const Color(0xFFF9FAFB),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: const Color(0xFFE5E7EB)),
+              color: warmCream,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: warmBorder),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 const Icon(
-                  Icons.badge_outlined,
+                  Icons.person_outline_rounded,
                   size: 15,
-                  color: textDark,
+                  color: deepForestGreen,
                 ),
                 const SizedBox(width: 5),
                 Text(
@@ -593,7 +600,7 @@ class _BerandaPageState extends State<BerandaPage> {
                   style: const TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
-                    color: textDark,
+                    color: deepForestGreen,
                   ),
                 ),
               ],
@@ -609,15 +616,9 @@ class _BerandaPageState extends State<BerandaPage> {
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: cardWhite,
         borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
+        border: Border.all(color: warmBorder, width: 1),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -630,16 +631,16 @@ class _BerandaPageState extends State<BerandaPage> {
                 children: [
                   Icon(
                     Icons.insert_chart_outlined_rounded,
-                    size: 19,
-                    color: Color(0xFF1D4ED8),
+                    size: 18,
+                    color: deepForestGreen,
                   ),
-                  SizedBox(width: 8),
+                  SizedBox(width: 7),
                   Text(
                     'Omset Shift Saat Ini',
                     style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
-                      color: Color(0xFF1D4ED8),
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: deepForestGreen,
                     ),
                   ),
                 ],
@@ -648,30 +649,32 @@ class _BerandaPageState extends State<BerandaPage> {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFE5E7EB),
-                  borderRadius: BorderRadius.circular(20),
+                  color: warmCream,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: warmBorder),
                 ),
                 child: Text(
                   _effectiveShift,
                   style: const TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
-                    color: Color(0xFF374151),
+                    color: Color(0xFF44403C),
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
 
           // Main Amount
           Text(
             _isLoadingOmset ? 'Memuat...' : _formatCurrency(_totalOmset),
             style: const TextStyle(
               fontSize: 30,
-              fontWeight: FontWeight.w900,
+              fontWeight: FontWeight.w800,
               color: textDark,
-              letterSpacing: -0.5,
+              letterSpacing: -0.6,
+              fontFeatures: [FontFeature.tabularFigures()],
             ),
           ),
           const SizedBox(height: 4),
@@ -682,47 +685,56 @@ class _BerandaPageState extends State<BerandaPage> {
               const Icon(
                 Icons.check_circle_outline_rounded,
                 size: 15,
-                color: Color(0xFF4B5563),
+                color: onlinePillGreen,
               ),
               const SizedBox(width: 5),
               Text(
                 '$_totalCount Transaksi Selesai',
                 style: const TextStyle(
-                  fontSize: 13,
+                  fontSize: 12.5,
                   fontWeight: FontWeight.w600,
-                  color: Color(0xFF4B5563),
+                  color: subTextGrey,
+                  fontFeatures: [FontFeature.tabularFigures()],
                 ),
               ),
             ],
           ),
           const SizedBox(height: 14),
 
-          // Dual-segment Progress Bar (Green + Blue)
+          // Dual-segment Progress Bar (Tunai Deep Forest Green + QRIS Warm Terracotta)
           ClipRRect(
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(999),
             child: SizedBox(
               height: 8,
               child: Row(
                 children: [
-                  // Tunai Segment (Green)
+                  // Tunai Segment (Deep Forest Green)
                   if (_tunaiOmset > 0 || _totalOmset == 0)
                     Expanded(
                       flex: _tunaiOmset > 0 ? _tunaiOmset : 1,
-                      child: Container(color: primaryGreen),
+                      child: Container(
+                        color: _totalOmset == 0
+                            ? deepForestGreen.withValues(alpha: 0.25)
+                            : deepForestGreen,
+                      ),
                     ),
                   if (_tunaiOmset > 0 && _qrisOmset > 0)
                     const SizedBox(width: 2),
-                  // QRIS Segment (Blue)
+                  // QRIS Segment (Warm Terracotta)
                   if (_qrisOmset > 0 || (_totalOmset == 0 && _tunaiOmset == 0))
                     Expanded(
                       flex: _qrisOmset > 0 ? _qrisOmset : 1,
-                      child: Container(color: qrisBlue),
+                      child: Container(
+                        color: _totalOmset == 0
+                            ? warmTerracotta.withValues(alpha: 0.25)
+                            : warmTerracotta,
+                      ),
                     ),
                 ],
               ),
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
 
           // Legend
           Row(
@@ -733,7 +745,7 @@ class _BerandaPageState extends State<BerandaPage> {
                 children: [
                   const Padding(
                     padding: EdgeInsets.only(top: 4),
-                    child: Icon(Icons.circle, size: 7, color: primaryGreen),
+                    child: Icon(Icons.circle, size: 7, color: deepForestGreen),
                   ),
                   const SizedBox(width: 6),
                   Column(
@@ -744,16 +756,18 @@ class _BerandaPageState extends State<BerandaPage> {
                         style: const TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
-                          color: primaryGreen,
+                          color: deepForestGreen,
+                          fontFeatures: [FontFeature.tabularFigures()],
                         ),
                       ),
-                      const SizedBox(height: 1),
+                      const SizedBox(height: 2),
                       Text(
                         '$_tunaiCount Transaksi',
                         style: const TextStyle(
                           fontSize: 11,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: FontWeight.w500,
                           color: subTextGrey,
+                          fontFeatures: [FontFeature.tabularFigures()],
                         ),
                       ),
                     ],
@@ -765,7 +779,7 @@ class _BerandaPageState extends State<BerandaPage> {
                 children: [
                   const Padding(
                     padding: EdgeInsets.only(top: 4),
-                    child: Icon(Icons.circle, size: 7, color: qrisBlue),
+                    child: Icon(Icons.circle, size: 7, color: warmTerracotta),
                   ),
                   const SizedBox(width: 6),
                   Column(
@@ -776,16 +790,18 @@ class _BerandaPageState extends State<BerandaPage> {
                         style: const TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
-                          color: qrisBlue,
+                          color: warmTerracotta,
+                          fontFeatures: [FontFeature.tabularFigures()],
                         ),
                       ),
-                      const SizedBox(height: 1),
+                      const SizedBox(height: 2),
                       Text(
                         '$_qrisCount Transaksi',
                         style: const TextStyle(
                           fontSize: 11,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: FontWeight.w500,
                           color: subTextGrey,
+                          fontFeatures: [FontFeature.tabularFigures()],
                         ),
                       ),
                     ],
@@ -810,66 +826,66 @@ class _BerandaPageState extends State<BerandaPage> {
             const Row(
               children: [
                 Icon(
-                  Icons.bolt_rounded,
-                  size: 20,
-                  color: textDark,
+                  Icons.restaurant_menu_rounded,
+                  size: 19,
+                  color: warmTerracotta,
                 ),
-                SizedBox(width: 4),
+                SizedBox(width: 7),
                 Text(
                   'Menu',
                   style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w900,
-                    color: textDark,
+                    fontFamily: 'serif',
+                    fontFamilyFallback: ['Georgia', 'Times New Roman', 'serif'],
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                    color: deepForestGreen,
                   ),
                 ),
               ],
             ),
-            InkWell(
-              onTap: () async {
-                await Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => LogTransaksiPage(
-                      currentKasir: _effectiveKasir,
-                      currentShift: _effectiveShift,
-                    ),
-                  ),
-                );
-                if (mounted) _fetchOmsetData();
-              },
-              borderRadius: BorderRadius.circular(8),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(8),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.04),
-                      blurRadius: 4,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
-                ),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'Log Transaksi',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w800,
-                        color: textDark,
+            Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: () async {
+                  await Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => LogTransaksiPage(
+                        currentKasir: _effectiveKasir,
+                        currentShift: _effectiveShift,
                       ),
                     ),
-                    SizedBox(width: 3),
-                    Icon(
-                      Icons.arrow_forward_rounded,
-                      size: 13,
-                      color: textDark,
-                    ),
-                  ],
+                  );
+                  if (mounted) _fetchOmsetData();
+                },
+                borderRadius: BorderRadius.circular(10),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: cardWhite,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: warmBorder, width: 1),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'Log Transaksi',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: deepForestGreen,
+                        ),
+                      ),
+                      SizedBox(width: 4),
+                      Icon(
+                        Icons.arrow_forward_rounded,
+                        size: 13,
+                        color: deepForestGreen,
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -880,11 +896,11 @@ class _BerandaPageState extends State<BerandaPage> {
           'Tap (+) untuk menambahkan cepat ke pesanan',
           style: TextStyle(
             fontSize: 12,
-            fontWeight: FontWeight.w600,
-            color: textDark,
+            fontWeight: FontWeight.w500,
+            color: subTextGrey,
           ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
         // Filter Kategori (Semua, Paket Menu, Tambahan)
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
@@ -893,36 +909,35 @@ class _BerandaPageState extends State<BerandaPage> {
               final isSel = _selectedCategoryFilter == cat;
               return Padding(
                 padding: const EdgeInsets.only(right: 8),
-                child: InkWell(
-                  onTap: () {
-                    setState(() {
-                      _selectedCategoryFilter = cat;
-                    });
-                  },
-                  borderRadius: BorderRadius.circular(20),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: isSel ? primaryGreen : Colors.white,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: isSel ? primaryGreen : const Color(0xFFE5E7EB),
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: () {
+                      setState(() {
+                        _selectedCategoryFilter = cat;
+                      });
+                    },
+                    borderRadius: BorderRadius.circular(999),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 15,
+                        vertical: 7,
                       ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.04),
-                          blurRadius: 4,
-                          offset: const Offset(0, 1),
+                      decoration: BoxDecoration(
+                        color: isSel ? deepForestGreen : cardWhite,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: isSel ? deepForestGreen : warmBorder,
+                          width: 1,
                         ),
-                      ],
-                    ),
-                    child: Text(
-                      cat,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: isSel ? FontWeight.w800 : FontWeight.w600,
-                        color: isSel ? Colors.white : textDark,
+                      ),
+                      child: Text(
+                        cat,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: isSel ? FontWeight.w700 : FontWeight.w600,
+                          color: isSel ? Colors.white : const Color(0xFF44403C),
+                        ),
                       ),
                     ),
                   ),
@@ -947,15 +962,14 @@ class _BerandaPageState extends State<BerandaPage> {
 
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: cardWhite,
         borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 8,
-            offset: const Offset(0, 3),
-          ),
-        ],
+        border: Border.all(
+          color: count > 0
+              ? deepForestGreen.withValues(alpha: 0.45)
+              : warmBorder,
+          width: count > 0 ? 1.3 : 1,
+        ),
       ),
       padding: const EdgeInsets.all(12),
       child: Row(
@@ -979,24 +993,26 @@ class _BerandaPageState extends State<BerandaPage> {
               children: [
                 if (category != null && category.isNotEmpty)
                   Padding(
-                    padding: const EdgeInsets.only(bottom: 2),
+                    padding: const EdgeInsets.only(bottom: 4),
                     child: Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 6, vertical: 1.5),
+                        horizontal: 7,
+                        vertical: 2,
+                      ),
                       decoration: BoxDecoration(
                         color: category == 'Paket Menu'
-                            ? const Color(0xFFFEF3C7)
-                            : const Color(0xFFE0E7FF),
-                        borderRadius: BorderRadius.circular(4),
+                            ? const Color(0xFFFFF1E6)
+                            : const Color(0xFFEBF3EE),
+                        borderRadius: BorderRadius.circular(6),
                       ),
                       child: Text(
                         category,
                         style: TextStyle(
                           fontSize: 9.5,
-                          fontWeight: FontWeight.bold,
+                          fontWeight: FontWeight.w700,
                           color: category == 'Paket Menu'
-                              ? const Color(0xFF92400E)
-                              : const Color(0xFF3730A3),
+                              ? const Color(0xFFB85316)
+                              : deepForestGreen,
                         ),
                       ),
                     ),
@@ -1005,14 +1021,14 @@ class _BerandaPageState extends State<BerandaPage> {
                   title,
                   style: const TextStyle(
                     fontSize: 13.5,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w700,
                     color: textDark,
-                    height: 1.2,
+                    height: 1.25,
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
-                const SizedBox(height: 3),
+                const SizedBox(height: 2),
                 Text(
                   description,
                   style: const TextStyle(
@@ -1027,9 +1043,10 @@ class _BerandaPageState extends State<BerandaPage> {
                 Text(
                   _formatRupiah(price),
                   style: const TextStyle(
-                    fontSize: 15.5,
-                    fontWeight: FontWeight.w900,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
                     color: textDark,
+                    fontFeatures: [FontFeature.tabularFigures()],
                   ),
                 ),
               ],
@@ -1044,49 +1061,50 @@ class _BerandaPageState extends State<BerandaPage> {
             children: [
               if (count > 0) ...[
                 InkWell(
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(10),
                   onTap: () => _removeItem(title),
                   child: Container(
                     width: 32,
                     height: 32,
                     decoration: BoxDecoration(
-                      color: const Color(0xFFF3F4F6),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: const Color(0xFFD1D5DB)),
+                      color: warmCream,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: warmBorder),
                     ),
                     child: const Icon(
-                      Icons.remove,
-                      color: textDark,
+                      Icons.remove_rounded,
+                      color: deepForestGreen,
                       size: 16,
                     ),
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  padding: const EdgeInsets.symmetric(horizontal: 7),
                   child: Text(
                     '$count',
                     style: const TextStyle(
-                      fontSize: 15,
+                      fontSize: 14.5,
                       fontWeight: FontWeight.w800,
                       color: textDark,
+                      fontFeatures: [FontFeature.tabularFigures()],
                     ),
                   ),
                 ),
               ],
               InkWell(
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(10),
                 onTap: () => _addItem(title, price),
                 child: Container(
                   width: 32,
                   height: 32,
                   decoration: BoxDecoration(
-                    color: Colors.black,
-                    borderRadius: BorderRadius.circular(8),
+                    color: deepForestGreen,
+                    borderRadius: BorderRadius.circular(10),
                   ),
                   child: const Icon(
-                    Icons.add,
-                    color: Colors.white,
-                    size: 16,
+                    Icons.add_rounded,
+                    color: warmCream,
+                    size: 17,
                   ),
                 ),
               ),
@@ -1131,11 +1149,11 @@ class _BerandaPageState extends State<BerandaPage> {
 
   Widget _buildFoodPlaceholder() {
     return Container(
-      color: const Color(0xFFF3F4F6),
+      color: warmCream,
       child: const Icon(
         Icons.fastfood_rounded,
-        color: Color(0xFF9CA3AF),
-        size: 32,
+        color: Color(0xFFA8A29E),
+        size: 30,
       ),
     );
   }
@@ -1153,12 +1171,12 @@ class _BerandaPageState extends State<BerandaPage> {
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: primaryGreen.withValues(alpha: 0.3),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
+            color: deepForestGreen.withValues(alpha: 0.24),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
           ),
         ],
       ),
@@ -1227,11 +1245,15 @@ class _BerandaPageState extends State<BerandaPage> {
           }
         },
         style: ElevatedButton.styleFrom(
-          backgroundColor: primaryGreen,
-          foregroundColor: Colors.white,
+          backgroundColor: deepForestGreen,
+          foregroundColor: warmCream,
           padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 18),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(
+              color: warmCream.withValues(alpha: 0.16),
+              width: 1,
+            ),
           ),
           elevation: 0,
         ),
@@ -1240,31 +1262,39 @@ class _BerandaPageState extends State<BerandaPage> {
           children: [
             Row(
               children: [
-                const Icon(
-                  Icons.receipt_long_rounded,
-                  color: Colors.white,
-                  size: 22,
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(
+                    Icons.receipt_long_rounded,
+                    color: warmCream,
+                    size: 20,
+                  ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 12),
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
                       'KONFIRMASI & BAYAR',
                       style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w900,
-                        color: Colors.white,
-                        letterSpacing: 0.5,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w800,
+                        color: warmCream,
+                        letterSpacing: 0.6,
                       ),
                     ),
                     if (hasOrder)
                       Text(
-                        '$totalCount Item · ${_formatRupiah(totalPrice)}',
-                        style: const TextStyle(
-                          fontSize: 11.5,
+                        '$totalCount Item • ${_formatRupiah(totalPrice)}',
+                        style: TextStyle(
+                          fontSize: 12,
                           fontWeight: FontWeight.w600,
-                          color: Color(0xFFD1FAE5),
+                          color: warmCream.withValues(alpha: 0.85),
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
                   ],
@@ -1273,7 +1303,7 @@ class _BerandaPageState extends State<BerandaPage> {
             ),
             const Icon(
               Icons.arrow_forward_rounded,
-              color: Colors.white,
+              color: warmCream,
               size: 20,
             ),
           ],
@@ -1281,41 +1311,4 @@ class _BerandaPageState extends State<BerandaPage> {
       ),
     );
   }
-}
-
-// Custom Painter for Diagonal Ribbons Background
-class _BerandaBackgroundPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint1 = Paint()
-      ..color = ribbonOrange.withValues(alpha: 0.85)
-      ..style = PaintingStyle.fill;
-
-    final paint2 = Paint()
-      ..color = const Color(0xFFD97018).withValues(alpha: 0.9)
-      ..style = PaintingStyle.fill;
-
-    // Diagonal Band 1
-    final path1 = Path()
-      ..moveTo(size.width * 0.45, 0)
-      ..lineTo(size.width, 0)
-      ..lineTo(size.width, size.height * 0.22)
-      ..lineTo(0, size.height * 0.38)
-      ..lineTo(0, size.height * 0.16)
-      ..close();
-    canvas.drawPath(path1, paint1);
-
-    // Diagonal Band 2 (Accent)
-    final path2 = Path()
-      ..moveTo(size.width * 0.75, 0)
-      ..lineTo(size.width, 0)
-      ..lineTo(size.width, size.height * 0.14)
-      ..lineTo(0, size.height * 0.30)
-      ..lineTo(0, size.height * 0.22)
-      ..close();
-    canvas.drawPath(path2, paint2);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

@@ -9,8 +9,10 @@ void main() {
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(const MyApp());
+    await tester.pump(const Duration(milliseconds: 1200));
 
-    expect(find.text('PREK DUA DARA'), findsOneWidget);
+    expect(find.text('PrekDuaDara'), findsOneWidget);
+    expect(find.text('Spesial Ayam Geprek & Geprek Bakar'), findsOneWidget);
     expect(
       find.text('PrekDuaDara POS Mobile • v${AppVersion.version}'),
       findsOneWidget,

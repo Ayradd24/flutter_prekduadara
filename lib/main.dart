@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'database/app_database.dart';
-import 'pages/SplashScreen.dart';
+import 'pages/splash_screen.dart';
 import 'services/notification_service.dart';
 
 void main() async {

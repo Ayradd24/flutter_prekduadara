@@ -8,17 +8,20 @@ import '../services/receipt_service.dart';
 import '../services/secure_storage_service.dart';
 import '../services/settings_service.dart';
 import '../widget/app_drawer.dart';
-import 'Login.dart';
-import 'Beranda.dart';
+import 'login.dart';
+import 'beranda.dart';
 
-// Palette warna konsisten tema PrekDuaDara
-const Color bgYellow = Color(0xFFFBBF24);
-const Color primaryGreen = Color(0xFF1E6F38);
-const Color ribbonOrange = Color(0xFFE57E25);
-const Color textDark = Color(0xFF111111);
-const Color cardGrey = Color(0xFFE5E7EB);
-const Color subTextGrey = Color(0xFF6B7280);
-const Color qrisBlue = Color(0xFF2563EB);
+// Palette warna konsisten identitas web PrekDuaDara (selaras dengan Beranda)
+const Color warmCream = Color(0xFFF7F5EE);
+const Color cardWhite = Color(0xFFFFFFFF);
+const Color warmBorder = Color(0xFFEAE6DF);
+const Color deepForestGreen = Color(0xFF153B2B);
+const Color warmTerracotta = Color(0xFFD96B27);
+const Color textDark = Color(0xFF1C1917);
+const Color subTextGrey = Color(0xFF78716C);
+const Color onlinePillBg = Color(0xFFDCFCE7);
+const Color onlinePillGreen = Color(0xFF15803D);
+const Color logoutRed = Color(0xFFB91C1C);
 
 class TransactionItemDetail {
   final String name;
@@ -508,7 +511,7 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
     ReceiptService.showReceiptPreviewDialog(
       context: context,
       data: receiptData,
-      primaryGreen: primaryGreen,
+      primaryGreen: deepForestGreen,
     );
   }
 
@@ -522,10 +525,20 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          backgroundColor: cardWhite,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: const BorderSide(color: warmBorder, width: 1),
+          ),
           title: const Text(
             'Konfirmasi Tutup Shift',
-            style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+            style: TextStyle(
+              fontFamily: 'serif',
+              fontFamilyFallback: ['Georgia', 'Times New Roman', 'serif'],
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: deepForestGreen,
+            ),
           ),
           content: const Text(
             'Apakah Anda yakin ingin menutup shift saat ini? Total omset dan transaksi akan direkap secara otomatis.',
@@ -534,13 +547,21 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
           actions: [
             TextButton(
               onPressed: isClosing ? null : () => Navigator.pop(ctx),
-              child: const Text('Batal', style: TextStyle(color: subTextGrey)),
+              child: const Text(
+                'Batal',
+                style: TextStyle(
+                  color: subTextGrey,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.black,
+                backgroundColor: logoutRed,
+                foregroundColor: Colors.white,
+                elevation: 0,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(10),
                 ),
               ),
               onPressed: isClosing
@@ -568,8 +589,8 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
                           ),
                           duration: const Duration(seconds: 2),
                           backgroundColor: synced
-                              ? primaryGreen
-                              : const Color(0xFFD97706),
+                              ? deepForestGreen
+                              : warmTerracotta,
                         ),
                       );
                     },
@@ -582,7 +603,13 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
                         color: Colors.white,
                       ),
                     )
-                  : const Text('Tutup Shift', style: TextStyle(color: Colors.white)),
+                  : const Text(
+                      'Tutup Shift',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
             ),
           ],
         ),
@@ -610,115 +637,113 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
       ),
       child: Scaffold(
         key: _scaffoldKey,
-        backgroundColor: bgYellow,
+        backgroundColor: warmCream,
         endDrawer: AppDrawer(
           currentPage: 'log_transaksi',
           currentKasir: _effectiveKasir,
           currentShift: _effectiveShift,
         ),
-        body: Stack(
+        body: Column(
           children: [
-            // Background Decorative Graphics (Diagonal Orange Ribbons)
-            Positioned.fill(
-              child: CustomPaint(
-                painter: _LogTransaksiBackgroundPainter(),
-              ),
-            ),
+            // 1. Header Bar (Putih bersih dengan border hangat tipis)
+            _buildHeader(),
 
-            Column(
-              children: [
-                // 1. Header Bar (Putih memanjang sampai status bar)
-                _buildHeader(),
+            // 2. Scrollable Content
+            Expanded(
+              child: SafeArea(
+                top: false,
+                child: RefreshIndicator(
+                  onRefresh: _fetchTransactions,
+                  color: deepForestGreen,
+                  backgroundColor: cardWhite,
+                  child: SingleChildScrollView(
+                    physics: const AlwaysScrollableScrollPhysics(
+                      parent: BouncingScrollPhysics(),
+                    ),
+                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Tombol Kembali ke Beranda
+                        _buildSubHeaderRow(),
+                        const SizedBox(height: 14),
 
-                // 2. Scrollable Content
-                Expanded(
-                  child: SafeArea(
-                    top: false,
-                    child: RefreshIndicator(
-                      onRefresh: _fetchTransactions,
-                      color: primaryGreen,
-                      backgroundColor: Colors.white,
-                      child: SingleChildScrollView(
-                        physics: const AlwaysScrollableScrollPhysics(
-                          parent: BouncingScrollPhysics(),
-                        ),
-                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            // Tombol Kembali ke Beranda
-                            _buildSubHeaderRow(),
-                            const SizedBox(height: 12),
+                        // Pesanan Harian Title & Date
+                        _buildPesananHarianRow(),
+                        const SizedBox(height: 14),
 
-                            // Pesanan Harian Title & Date
-                            _buildPesananHarianRow(),
-                            const SizedBox(height: 12),
+                        // Total Omset Card
+                        _buildOmsetCard(),
+                        const SizedBox(height: 16),
 
-                            // Total Omset Hari Ini Card
-                            _buildOmsetCard(),
-                            const SizedBox(height: 16),
+                        // Filter Chips (Semua, Tunai, QRIS)
+                        _buildFilterChips(),
+                        const SizedBox(height: 14),
 
-                            // Filter Chips (Semua, Tunai, QRIS)
-                            _buildFilterChips(),
-                            const SizedBox(height: 14),
-
-                            // Transactions List / Loading / Empty
-                            if (_isLoading)
-                              const Padding(
-                                padding: EdgeInsets.symmetric(vertical: 40),
-                                child: Center(
-                                  child: CircularProgressIndicator(
-                                    color: primaryGreen,
+                        // Transactions List / Loading / Empty
+                        if (_isLoading)
+                          const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 40),
+                            child: Center(
+                              child: CircularProgressIndicator(
+                                color: deepForestGreen,
+                              ),
+                            ),
+                          )
+                        else if (filteredList.isEmpty)
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(vertical: 36, horizontal: 16),
+                            decoration: BoxDecoration(
+                              color: cardWhite,
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(color: warmBorder, width: 1),
+                            ),
+                            child: Column(
+                              children: [
+                                Icon(
+                                  Icons.receipt_long_outlined,
+                                  size: 46,
+                                  color: subTextGrey.withValues(alpha: 0.55),
+                                ),
+                                const SizedBox(height: 10),
+                                const Text(
+                                  'Belum ada transaksi',
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700,
+                                    color: deepForestGreen,
                                   ),
                                 ),
-                              )
-                            else if (filteredList.isEmpty)
-                              Container(
-                                width: double.infinity,
-                                padding: const EdgeInsets.symmetric(vertical: 36, horizontal: 16),
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(16),
+                                const SizedBox(height: 4),
+                                Text(
+                                  _selectedFilter == 'Semua'
+                                      ? (_periodFilter == 'Saat Ini'
+                                          ? 'Belum ada transaksi pada shift ini ($_effectiveShift)'
+                                          : 'Belum ada transaksi hari ini')
+                                      : 'Tidak ada transaksi dengan metode $_selectedFilter',
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(fontSize: 12, color: subTextGrey),
                                 ),
-                                child: Column(
-                                  children: [
-                                    Icon(Icons.receipt_long_outlined, size: 48, color: Colors.grey.shade400),
-                                    const SizedBox(height: 10),
-                                    const Text(
-                                      'Belum ada transaksi',
-                                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: textDark),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      _selectedFilter == 'Semua'
-                                          ? (_periodFilter == 'Saat Ini'
-                                              ? 'Belum ada transaksi pada shift ini ($_effectiveShift)'
-                                              : 'Belum ada transaksi hari ini')
-                                          : 'Tidak ada transaksi dengan metode $_selectedFilter',
-                                      textAlign: TextAlign.center,
-                                      style: const TextStyle(fontSize: 12, color: subTextGrey),
-                                    ),
-                                  ],
-                                ),
-                              )
-                            else
-                              ...filteredList.map((trx) => Padding(
-                                    padding: const EdgeInsets.only(bottom: 12),
-                                    child: _buildTransactionCard(trx),
-                                  )),
+                              ],
+                            ),
+                          )
+                        else
+                          ...filteredList.map((trx) => Padding(
+                                padding: const EdgeInsets.only(bottom: 12),
+                                child: _buildTransactionCard(trx),
+                              )),
 
-                            const SizedBox(height: 12),
+                        const SizedBox(height: 12),
 
-                            // Validasi Akhir Shift Section
-                            _buildValidasiShiftSection(),
-                            const SizedBox(height: 12),
-                          ],
-                        ),
-                      ),
+                        // Validasi Akhir Shift Section
+                        _buildValidasiShiftSection(),
+                        const SizedBox(height: 12),
+                      ],
                     ),
                   ),
                 ),
-              ],
+              ),
             ),
           ],
         ),
@@ -730,12 +755,17 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
   Widget _buildHeader() {
     final topPadding = MediaQuery.of(context).padding.top;
     return Container(
-      color: Colors.white,
+      decoration: const BoxDecoration(
+        color: cardWhite,
+        border: Border(
+          bottom: BorderSide(color: warmBorder, width: 1),
+        ),
+      ),
       padding: EdgeInsets.only(
         top: topPadding > 0 ? topPadding + 8 : 12,
         bottom: 12,
         left: 18,
-        right: 18,
+        right: 12,
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -743,9 +773,11 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
           const Text(
             'Log Transaksi',
             style: TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.w900,
-              color: textDark,
+              fontFamily: 'serif',
+              fontFamilyFallback: ['Georgia', 'Times New Roman', 'serif'],
+              fontSize: 25,
+              fontWeight: FontWeight.w700,
+              color: deepForestGreen,
               letterSpacing: -0.3,
             ),
           ),
@@ -764,54 +796,51 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        InkWell(
-          onTap: () {
-            if (Navigator.canPop(context)) {
-              Navigator.pop(context);
-            } else {
-              Navigator.pushReplacement(
-                context,
-                MaterialPageRoute(
-                  builder: (context) => BerandaPage(
-                    currentKasir: _effectiveKasir,
-                    currentShift: _effectiveShift,
+        Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () {
+              if (Navigator.canPop(context)) {
+                Navigator.pop(context);
+              } else {
+                Navigator.pushReplacement(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => BerandaPage(
+                      currentKasir: _effectiveKasir,
+                      currentShift: _effectiveShift,
+                    ),
                   ),
-                ),
-              );
-            }
-          },
-          borderRadius: BorderRadius.circular(10),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(10),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.06),
-                  blurRadius: 4,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
-            child: const Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.arrow_back_rounded,
-                  size: 15,
-                  color: textDark,
-                ),
-                SizedBox(width: 6),
-                Text(
-                  'Kembali ke Beranda',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                    color: textDark,
+                );
+              }
+            },
+            borderRadius: BorderRadius.circular(10),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+              decoration: BoxDecoration(
+                color: cardWhite,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: warmBorder, width: 1),
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.arrow_back_rounded,
+                    size: 15,
+                    color: deepForestGreen,
                   ),
-                ),
-              ],
+                  SizedBox(width: 6),
+                  Text(
+                    'Kembali ke Beranda',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: deepForestGreen,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -821,49 +850,46 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
 
   Widget _buildPeriodTab(String label, IconData icon, int count) {
     final isSelected = _periodFilter == label;
-    return InkWell(
-      onTap: () {
-        setState(() {
-          _periodFilter = label;
-        });
-      },
-      borderRadius: BorderRadius.circular(20),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-        decoration: BoxDecoration(
-          color: isSelected ? primaryGreen : Colors.white,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: isSelected ? primaryGreen : Colors.grey.shade300,
-            width: 1,
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () {
+          setState(() {
+            _periodFilter = label;
+          });
+        },
+        borderRadius: BorderRadius.circular(999),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+          decoration: BoxDecoration(
+            color: isSelected ? deepForestGreen : cardWhite,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: isSelected ? deepForestGreen : warmBorder,
+              width: 1,
+            ),
           ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: isSelected ? 0.15 : 0.04),
-              blurRadius: 4,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              icon,
-              size: 14,
-              color: isSelected ? Colors.white : textDark,
-            ),
-            const SizedBox(width: 6),
-            Text(
-              '$label ($count)',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w800,
-                color: isSelected ? Colors.white : textDark,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: 14,
+                color: isSelected ? warmCream : const Color(0xFF44403C),
               ),
-            ),
-          ],
+              const SizedBox(width: 6),
+              Text(
+                '$label ($count)',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
+                  color: isSelected ? warmCream : const Color(0xFF44403C),
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -882,44 +908,38 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  _periodFilter == 'Saat Ini' ? 'Pesanan Shift Saat Ini' : 'Pesanan Hari Ini',
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w900,
-                    color: textDark,
-                  ),
+            Expanded(
+              child: Text(
+                _periodFilter == 'Saat Ini' ? 'Pesanan Shift Saat Ini' : 'Pesanan Hari Ini',
+                style: const TextStyle(
+                  fontFamily: 'serif',
+                  fontFamilyFallback: ['Georgia', 'Times New Roman', 'serif'],
+                  fontSize: 19,
+                  fontWeight: FontWeight.w700,
+                  color: deepForestGreen,
                 ),
-
-              ],
+              ),
             ),
+            const SizedBox(width: 8),
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: cardWhite,
                 borderRadius: BorderRadius.circular(10),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.04),
-                    blurRadius: 6,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
+                border: Border.all(color: warmBorder, width: 1),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.calendar_today_outlined, size: 14, color: textDark),
+                  const Icon(Icons.calendar_today_outlined, size: 13.5, color: warmTerracotta),
                   const SizedBox(width: 6),
                   Text(
                     dateStr,
                     style: const TextStyle(
                       fontSize: 12,
-                      fontWeight: FontWeight.w800,
-                      color: textDark,
+                      fontWeight: FontWeight.w700,
+                      color: deepForestGreen,
+                      fontFeatures: [FontFeature.tabularFigures()],
                     ),
                   ),
                 ],
@@ -944,15 +964,9 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: cardWhite,
         borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
+        border: Border.all(color: warmBorder, width: 1),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -965,16 +979,16 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
                 children: [
                   const Icon(
                     Icons.insert_chart_outlined_rounded,
-                    size: 19,
-                    color: Color(0xFF1D4ED8),
+                    size: 18,
+                    color: deepForestGreen,
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 7),
                   Text(
                     _periodFilter == 'Saat Ini' ? 'Omset Shift Saat Ini' : 'Total Omset Hari Ini',
                     style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
-                      color: Color(0xFF1D4ED8),
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: deepForestGreen,
                     ),
                   ),
                 ],
@@ -983,30 +997,32 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFE5E7EB),
-                  borderRadius: BorderRadius.circular(20),
+                  color: warmCream,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: warmBorder),
                 ),
                 child: Text(
                   _periodFilter == 'Saat Ini' ? _effectiveShift : 'Hari Ini',
                   style: const TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
-                    color: Color(0xFF374151),
+                    color: Color(0xFF44403C),
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
 
           // Total Amount
           Text(
             _isLoading ? 'Memuat...' : _formatCurrency(_totalOmset),
             style: const TextStyle(
               fontSize: 30,
-              fontWeight: FontWeight.w900,
+              fontWeight: FontWeight.w800,
               color: textDark,
-              letterSpacing: -0.5,
+              letterSpacing: -0.6,
+              fontFeatures: [FontFeature.tabularFigures()],
             ),
           ),
           const SizedBox(height: 4),
@@ -1017,24 +1033,25 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
               const Icon(
                 Icons.check_circle_outline_rounded,
                 size: 15,
-                color: Color(0xFF4B5563),
+                color: onlinePillGreen,
               ),
               const SizedBox(width: 5),
               Text(
                 '$_totalCount Transaksi Selesai',
                 style: const TextStyle(
-                  fontSize: 13,
+                  fontSize: 12.5,
                   fontWeight: FontWeight.w600,
-                  color: Color(0xFF4B5563),
+                  color: subTextGrey,
+                  fontFeatures: [FontFeature.tabularFigures()],
                 ),
               ),
             ],
           ),
           const SizedBox(height: 14),
 
-          // Multi-segment Bar (Hijau + Biru)
+          // Multi-segment Bar (Tunai Deep Forest Green + QRIS Warm Terracotta)
           ClipRRect(
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(999),
             child: SizedBox(
               height: 8,
               child: Row(
@@ -1042,20 +1059,28 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
                   if (_tunaiOmset > 0 || _totalOmset == 0)
                     Expanded(
                       flex: _tunaiOmset > 0 ? _tunaiOmset : 1,
-                      child: Container(color: primaryGreen),
+                      child: Container(
+                        color: _totalOmset == 0
+                            ? deepForestGreen.withValues(alpha: 0.25)
+                            : deepForestGreen,
+                      ),
                     ),
                   if (_tunaiOmset > 0 && _qrisOmset > 0)
                     const SizedBox(width: 2),
                   if (_qrisOmset > 0 || (_totalOmset == 0 && _tunaiOmset == 0))
                     Expanded(
                       flex: _qrisOmset > 0 ? _qrisOmset : 1,
-                      child: Container(color: qrisBlue),
+                      child: Container(
+                        color: _totalOmset == 0
+                            ? warmTerracotta.withValues(alpha: 0.25)
+                            : warmTerracotta,
+                      ),
                     ),
                 ],
               ),
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
 
           // Legend
           Row(
@@ -1066,7 +1091,7 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
                 children: [
                   const Padding(
                     padding: EdgeInsets.only(top: 4),
-                    child: Icon(Icons.circle, size: 7, color: primaryGreen),
+                    child: Icon(Icons.circle, size: 7, color: deepForestGreen),
                   ),
                   const SizedBox(width: 6),
                   Column(
@@ -1077,16 +1102,18 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
                         style: const TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
-                          color: primaryGreen,
+                          color: deepForestGreen,
+                          fontFeatures: [FontFeature.tabularFigures()],
                         ),
                       ),
-                      const SizedBox(height: 1),
+                      const SizedBox(height: 2),
                       Text(
                         '$_tunaiCount Transaksi',
                         style: const TextStyle(
                           fontSize: 11,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: FontWeight.w500,
                           color: subTextGrey,
+                          fontFeatures: [FontFeature.tabularFigures()],
                         ),
                       ),
                     ],
@@ -1098,7 +1125,7 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
                 children: [
                   const Padding(
                     padding: EdgeInsets.only(top: 4),
-                    child: Icon(Icons.circle, size: 7, color: qrisBlue),
+                    child: Icon(Icons.circle, size: 7, color: warmTerracotta),
                   ),
                   const SizedBox(width: 6),
                   Column(
@@ -1109,16 +1136,18 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
                         style: const TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
-                          color: qrisBlue,
+                          color: warmTerracotta,
+                          fontFeatures: [FontFeature.tabularFigures()],
                         ),
                       ),
-                      const SizedBox(height: 1),
+                      const SizedBox(height: 2),
                       Text(
                         '$_qrisCount Transaksi',
                         style: const TextStyle(
                           fontSize: 11,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: FontWeight.w500,
                           color: subTextGrey,
+                          fontFeatures: [FontFeature.tabularFigures()],
                         ),
                       ),
                     ],
@@ -1140,37 +1169,48 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
       {'label': 'QRIS ($_qrisCount)', 'key': 'QRIS'},
     ];
 
-    return Row(
-      children: chips.map((c) {
-        final isSelected = _selectedFilter == c['key'];
-        return Padding(
-          padding: const EdgeInsets.only(right: 8),
-          child: InkWell(
-            onTap: () {
-              setState(() {
-                _selectedFilter = c['key']!;
-              });
-            },
-            borderRadius: BorderRadius.circular(20),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              decoration: BoxDecoration(
-                color: isSelected ? Colors.black : const Color(0xFFE5E7EB),
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Text(
-                c['label']!,
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w800,
-                  color: isSelected ? Colors.white : const Color(0xFF374151),
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: chips.map((c) {
+          final isSelected = _selectedFilter == c['key'];
+          return Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: () {
+                  setState(() {
+                    _selectedFilter = c['key']!;
+                  });
+                },
+                borderRadius: BorderRadius.circular(999),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: isSelected ? deepForestGreen : cardWhite,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: isSelected ? deepForestGreen : warmBorder,
+                      width: 1,
+                    ),
+                  ),
+                  child: Text(
+                    c['label']!,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
+                      color: isSelected ? Colors.white : const Color(0xFF44403C),
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
                 ),
               ),
             ),
-          ),
-        );
-      }).toList(),
+          );
+        }).toList(),
+      ),
     );
   }
 
@@ -1187,18 +1227,19 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
           label,
           style: TextStyle(
             fontSize: isBold ? 12.5 : 12,
-            fontWeight: isBold ? FontWeight.w800 : FontWeight.w500,
-            color: isBold ? textDark : const Color(0xFF4B5563),
+            fontWeight: isBold ? FontWeight.w700 : FontWeight.w500,
+            color: isBold ? deepForestGreen : subTextGrey,
           ),
         ),
         Text(
           value,
           style: TextStyle(
             fontSize: isBold ? 13 : 12,
-            fontWeight: isBold ? FontWeight.w900 : FontWeight.w600,
+            fontWeight: isBold ? FontWeight.w800 : FontWeight.w600,
             color: highlightValue
-                ? primaryGreen
-                : (isBold ? textDark : const Color(0xFF374151)),
+                ? deepForestGreen
+                : (isBold ? textDark : const Color(0xFF44403C)),
+            fontFeatures: const [FontFeature.tabularFigures()],
           ),
         ),
       ],
@@ -1211,15 +1252,14 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
 
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: cardWhite,
         borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        border: Border.all(
+          color: isExpanded
+              ? deepForestGreen.withValues(alpha: 0.45)
+              : warmBorder,
+          width: isExpanded ? 1.3 : 1,
+        ),
       ),
       child: Material(
         color: Colors.transparent,
@@ -1236,7 +1276,7 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
             });
           },
           child: Padding(
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.all(15),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -1244,65 +1284,74 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Row(
-                      children: [
-                        Text(
-                          trx.id,
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w900,
-                            color: textDark,
-                          ),
-                        ),
-                        const Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 6),
-                          child: Text(
-                            '•',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                              color: subTextGrey,
+                    Expanded(
+                      child: Row(
+                        children: [
+                          Text(
+                            trx.id,
+                            style: const TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w800,
+                              color: textDark,
+                              fontFeatures: [FontFeature.tabularFigures()],
                             ),
                           ),
-                        ),
-                        Text(
-                          trx.isToday || trx.date == null
-                              ? trx.time
-                              : '${trx.date} • ${trx.time}',
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                            color: subTextGrey,
+                          const Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 6),
+                            child: Text(
+                              '•',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: subTextGrey,
+                              ),
+                            ),
                           ),
-                        ),
-                      ],
+                          Flexible(
+                            child: Text(
+                              trx.isToday || trx.date == null
+                                  ? trx.time
+                                  : '${trx.date} • ${trx.time}',
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: subTextGrey,
+                                fontFeatures: [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
+                    const SizedBox(width: 8),
                     Row(
                       children: [
                         Container(
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 3),
+                              horizontal: 9, vertical: 3.5),
                           decoration: BoxDecoration(
-                            color: const Color(0xFFF3F4F6),
-                            borderRadius: BorderRadius.circular(6),
+                            color: onlinePillBg,
+                            borderRadius: BorderRadius.circular(999),
                           ),
                           child: Text(
                             trx.status,
                             style: const TextStyle(
-                              fontSize: 10.5,
+                              fontSize: 10,
                               fontWeight: FontWeight.w800,
-                              color: Color(0xFF4B5563),
+                              color: onlinePillGreen,
+                              letterSpacing: 0.4,
                             ),
                           ),
                         ),
-                        const SizedBox(width: 6),
+                        const SizedBox(width: 4),
                         AnimatedRotation(
                           turns: isExpanded ? 0.5 : 0.0,
                           duration: const Duration(milliseconds: 200),
                           child: const Icon(
                             Icons.keyboard_arrow_down_rounded,
                             size: 20,
-                            color: textDark,
+                            color: deepForestGreen,
                           ),
                         ),
                       ],
@@ -1317,7 +1366,7 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
                   style: const TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w500,
-                    color: Color(0xFF4B5563),
+                    color: Color(0xFF44403C),
                   ),
                 ),
                 if (trx.hasNotes) ...[
@@ -1328,7 +1377,7 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
                       const Icon(
                         Icons.sticky_note_2_outlined,
                         size: 14,
-                        color: Color(0xFFB45309),
+                        color: warmTerracotta,
                       ),
                       const SizedBox(width: 4),
                       Expanded(
@@ -1336,15 +1385,15 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
                           'Catatan: ${trx.notes!.trim()}',
                           style: const TextStyle(
                             fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: Color(0xFF92400E),
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFFB85316),
                           ),
                         ),
                       ),
                     ],
                   ),
                 ],
-                const SizedBox(height: 10),
+                const SizedBox(height: 11),
 
                 // Bottom Row: Order Type badge, Payment Method badge, Cashier, Amount
                 Row(
@@ -1361,23 +1410,23 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
                                 horizontal: 8, vertical: 3),
                             decoration: BoxDecoration(
                               color: trx.isTakeaway
-                                  ? const Color(0xFFFFF7ED)
-                                  : const Color(0xFFECFDF5),
-                              borderRadius: BorderRadius.circular(5),
+                                  ? const Color(0xFFFFF1E6)
+                                  : const Color(0xFFEBF3EE),
+                              borderRadius: BorderRadius.circular(6),
                               border: Border.all(
                                 color: trx.isTakeaway
-                                    ? const Color(0xFFFDBA74)
-                                    : const Color(0xFF86EFAC),
+                                    ? const Color(0xFFF5D0B5)
+                                    : const Color(0xFFC6DFD1),
                               ),
                             ),
                             child: Text(
                               trx.orderTypeLabel,
                               style: TextStyle(
                                 fontSize: 10.5,
-                                fontWeight: FontWeight.w900,
+                                fontWeight: FontWeight.w700,
                                 color: trx.isTakeaway
-                                    ? const Color(0xFFC2410C)
-                                    : primaryGreen,
+                                    ? const Color(0xFFB85316)
+                                    : deepForestGreen,
                               ),
                             ),
                           ),
@@ -1386,26 +1435,31 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
                                 horizontal: 8, vertical: 3),
                             decoration: BoxDecoration(
                               color: trx.paymentMethod == 'QRIS'
-                                  ? Colors.black
-                                  : const Color(0xFFE5E7EB),
-                              borderRadius: BorderRadius.circular(5),
+                                  ? warmTerracotta
+                                  : warmCream,
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(
+                                color: trx.paymentMethod == 'QRIS'
+                                    ? warmTerracotta
+                                    : warmBorder,
+                              ),
                             ),
                             child: Text(
                               trx.paymentMethod,
                               style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w900,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
                                 color: trx.paymentMethod == 'QRIS'
                                     ? Colors.white
-                                    : textDark,
+                                    : deepForestGreen,
                               ),
                             ),
                           ),
                           Text(
                             trx.cashier,
                             style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w500,
                               color: subTextGrey,
                             ),
                           ),
@@ -1416,9 +1470,10 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
                     Text(
                       _formatCurrency(trx.totalAmount),
                       style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w900,
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w800,
                         color: textDark,
+                        fontFeatures: [FontFeature.tabularFigures()],
                       ),
                     ),
                   ],
@@ -1430,7 +1485,7 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
                   const Divider(
                     height: 1,
                     thickness: 1,
-                    color: Color(0xFFF3F4F6),
+                    color: warmBorder,
                   ),
                   const SizedBox(height: 12),
 
@@ -1439,12 +1494,12 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       const Text(
-                        'RINCIAN PESANAN:',
+                        'RINCIAN PESANAN',
                         style: TextStyle(
                           fontSize: 11.5,
-                          fontWeight: FontWeight.w900,
-                          color: textDark,
-                          letterSpacing: 0.5,
+                          fontWeight: FontWeight.w800,
+                          color: deepForestGreen,
+                          letterSpacing: 0.6,
                         ),
                       ),
                       Container(
@@ -1452,23 +1507,23 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
                             horizontal: 8, vertical: 2.5),
                         decoration: BoxDecoration(
                           color: trx.isTakeaway
-                              ? const Color(0xFFFFF7ED)
-                              : const Color(0xFFECFDF5),
+                              ? const Color(0xFFFFF1E6)
+                              : const Color(0xFFEBF3EE),
                           borderRadius: BorderRadius.circular(6),
                           border: Border.all(
                             color: trx.isTakeaway
-                                ? const Color(0xFFFDBA74)
-                                : const Color(0xFF86EFAC),
+                                ? const Color(0xFFF5D0B5)
+                                : const Color(0xFFC6DFD1),
                           ),
                         ),
                         child: Text(
                           trx.orderTypeLabel,
                           style: TextStyle(
                             fontSize: 10.5,
-                            fontWeight: FontWeight.w900,
+                            fontWeight: FontWeight.w700,
                             color: trx.isTakeaway
-                                ? const Color(0xFFC2410C)
-                                : primaryGreen,
+                                ? const Color(0xFFB85316)
+                                : deepForestGreen,
                           ),
                         ),
                       ),
@@ -1498,23 +1553,23 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
                                       detail.sambal!.trim().isNotEmpty)
                                     Padding(
                                       padding: const EdgeInsets.only(
-                                          left: 10, top: 2),
+                                          left: 10, top: 3),
                                       child: Container(
                                         padding: const EdgeInsets.symmetric(
-                                            horizontal: 6, vertical: 1.5),
+                                            horizontal: 7, vertical: 2),
                                         decoration: BoxDecoration(
-                                          color: const Color(0xFFFEF2F2),
+                                          color: const Color(0xFFFFF1E6),
                                           borderRadius:
-                                              BorderRadius.circular(4),
+                                              BorderRadius.circular(5),
                                           border: Border.all(
-                                              color: const Color(0xFFFECACA)),
+                                              color: const Color(0xFFF5D0B5)),
                                         ),
                                         child: Text(
                                           '🌶️ ${detail.sambal}',
                                           style: const TextStyle(
                                             fontSize: 10,
-                                            fontWeight: FontWeight.w800,
-                                            color: Color(0xFFDC2626),
+                                            fontWeight: FontWeight.w700,
+                                            color: Color(0xFFB85316),
                                           ),
                                         ),
                                       ),
@@ -1528,6 +1583,7 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
                                 fontSize: 12.5,
                                 fontWeight: FontWeight.w700,
                                 color: textDark,
+                                fontFeatures: [FontFeature.tabularFigures()],
                               ),
                             ),
                           ],
@@ -1540,16 +1596,16 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 10, vertical: 7),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFFFFBEB),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: const Color(0xFFFDE68A)),
+                        color: const Color(0xFFFFF8EE),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFF5D0B5)),
                       ),
                       child: Text(
                         'Catatan: ${trx.notes!.trim()}',
                         style: const TextStyle(
                           fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                          color: Color(0xFF92400E),
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFFB85316),
                         ),
                       ),
                     ),
@@ -1558,12 +1614,12 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
 
                   // 2. RINCIAN PEMBAYARAN
                   const Text(
-                    'RINCIAN PEMBAYARAN:',
+                    'RINCIAN PEMBAYARAN',
                     style: TextStyle(
                       fontSize: 11.5,
-                      fontWeight: FontWeight.w900,
-                      color: textDark,
-                      letterSpacing: 0.5,
+                      fontWeight: FontWeight.w800,
+                      color: deepForestGreen,
+                      letterSpacing: 0.6,
                     ),
                   ),
                   const SizedBox(height: 6),
@@ -1621,34 +1677,35 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
                   const Divider(
                     height: 1,
                     thickness: 1,
-                    color: Color(0xFFF3F4F6),
+                    color: warmBorder,
                   ),
                   const SizedBox(height: 12),
 
                   // 3. Tombol CETAK ULANG STRUK
                   SizedBox(
                     width: double.infinity,
-                    height: 42,
+                    height: 44,
                     child: OutlinedButton(
                       style: OutlinedButton.styleFrom(
-                        side: const BorderSide(color: textDark, width: 1.2),
+                        side: const BorderSide(color: deepForestGreen, width: 1.2),
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
+                          borderRadius: BorderRadius.circular(12),
                         ),
-                        backgroundColor: const Color(0xFFF9FAFB),
+                        backgroundColor: warmCream,
+                        foregroundColor: deepForestGreen,
                       ),
                       onPressed: () => _handleReprintReceipt(trx),
                       child: const Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(Icons.print_rounded, size: 17, color: textDark),
+                          Icon(Icons.print_rounded, size: 17, color: deepForestGreen),
                           SizedBox(width: 8),
                           Text(
                             'CETAK ULANG STRUK',
                             style: TextStyle(
                               fontSize: 12.5,
-                              fontWeight: FontWeight.w900,
-                              color: textDark,
+                              fontWeight: FontWeight.w800,
+                              color: deepForestGreen,
                               letterSpacing: 0.5,
                             ),
                           ),
@@ -1667,103 +1724,82 @@ class _LogTransaksiPageState extends State<LogTransaksiPage> {
 
   // --- Validasi Akhir Shift Section ---
   Widget _buildValidasiShiftSection() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const Text(
-              'VALIDASI AKHIR SHIFT',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w900,
-                color: textDark,
-                letterSpacing: 0.5,
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: cardWhite,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: warmBorder, width: 1),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                'VALIDASI AKHIR SHIFT',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  color: deepForestGreen,
+                  letterSpacing: 0.6,
+                ),
               ),
-            ),
-            Text(
-              'Kasir: $_namaKasir',
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                color: textDark,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-
-
-        // Tutup Shift Sekarang Button
-        SizedBox(
-          width: double.infinity,
-          height: 48,
-          child: ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.black,
-              foregroundColor: Colors.white,
-              elevation: 2,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
-            onPressed: _handleCloseShift,
-            child: const Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(Icons.lock_outline_rounded, size: 19),
-                SizedBox(width: 8),
-                Text(
-                  'TUTUP SHIFT SEKARANG',
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 0.5,
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                decoration: BoxDecoration(
+                  color: warmCream,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: warmBorder),
+                ),
+                child: Text(
+                  'Kasir: $_namaKasir',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: deepForestGreen,
                   ),
                 ),
-              ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+
+          // Tutup Shift Sekarang Button
+          SizedBox(
+            width: double.infinity,
+            height: 50,
+            child: ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: deepForestGreen,
+                foregroundColor: warmCream,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+              onPressed: _handleCloseShift,
+              child: const Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.lock_outline_rounded, size: 18, color: warmCream),
+                  SizedBox(width: 8),
+                  Text(
+                    'TUTUP SHIFT SEKARANG',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.6,
+                      color: warmCream,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
-}
-
-// Background Painter with Diagonal Orange Ribbons
-class _LogTransaksiBackgroundPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint1 = Paint()
-      ..color = ribbonOrange.withValues(alpha: 0.85)
-      ..style = PaintingStyle.fill;
-
-    final paint2 = Paint()
-      ..color = const Color(0xFFD97018).withValues(alpha: 0.9)
-      ..style = PaintingStyle.fill;
-
-    // Diagonal Band 1
-    final path1 = Path()
-      ..moveTo(size.width * 0.45, 0)
-      ..lineTo(size.width, 0)
-      ..lineTo(size.width, size.height * 0.22)
-      ..lineTo(0, size.height * 0.38)
-      ..lineTo(0, size.height * 0.16)
-      ..close();
-    canvas.drawPath(path1, paint1);
-
-    // Diagonal Band 2 (Accent)
-    final path2 = Path()
-      ..moveTo(size.width * 0.75, 0)
-      ..lineTo(size.width, 0)
-      ..lineTo(size.width, size.height * 0.14)
-      ..lineTo(0, size.height * 0.30)
-      ..lineTo(0, size.height * 0.22)
-      ..close();
-    canvas.drawPath(path2, paint2);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
