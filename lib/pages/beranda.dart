@@ -330,14 +330,20 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
   }
 
   List<String> get _availableCategories {
-    final categories = <String>{'Semua', 'Paket Menu', 'Tambahan'};
+    final categories = <String>[
+      'Semua',
+      'Paket Menu',
+      'Tambahan',
+      'Minuman',
+    ];
+    final seenLower = categories.map((c) => c.toLowerCase()).toSet();
     for (final p in _menuProducts) {
       final cat = p.category.trim();
-      if (cat.isNotEmpty) {
+      if (cat.isNotEmpty && seenLower.add(cat.toLowerCase())) {
         categories.add(cat);
       }
     }
-    return categories.toList();
+    return categories;
   }
 
   void _addItem(String name, int price) {
@@ -937,14 +943,19 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
           ),
         ),
         const SizedBox(height: 12),
-        // Filter Kategori Dinamis (Semua, Paket Menu, Tambahan, dan kategori lain dari web)
+        // Filter Kategori Dinamis (Semua, Paket Menu, Tambahan, Minuman, dan kategori lain dari web)
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(vertical: 2),
           child: Row(
-            children: _availableCategories.map((cat) {
-              final isSel = _selectedCategoryFilter == cat;
+            children: _availableCategories.asMap().entries.map((entry) {
+              final index = entry.key;
+              final cat = entry.value;
+              final isSel = _selectedCategoryFilter.trim().toLowerCase() ==
+                  cat.trim().toLowerCase();
+              final isLast = index == _availableCategories.length - 1;
               return Padding(
-                padding: const EdgeInsets.only(right: 8),
+                padding: EdgeInsets.only(right: isLast ? 0 : 8),
                 child: Material(
                   color: Colors.transparent,
                   child: InkWell(
@@ -1027,31 +1038,45 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (category != null && category.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: category == 'Paket Menu'
-                            ? const Color(0xFFFFF1E6)
-                            : const Color(0xFFEBF3EE),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        category,
-                        style: TextStyle(
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.w700,
-                          color: category == 'Paket Menu'
-                              ? const Color(0xFFB85316)
-                              : deepForestGreen,
+                if (category != null && category.trim().isNotEmpty)
+                  Builder(
+                    builder: (context) {
+                      final trimmedCategory = category.trim();
+                      final normalizedCategory = trimmedCategory.toLowerCase();
+                      final Color badgeBg;
+                      final Color badgeText;
+                      if (normalizedCategory == 'paket menu') {
+                        badgeBg = const Color(0xFFFFF1E6);
+                        badgeText = const Color(0xFFB85316);
+                      } else if (normalizedCategory == 'minuman') {
+                        badgeBg = const Color(0xFFE0F2FE);
+                        badgeText = const Color(0xFF0369A1);
+                      } else {
+                        badgeBg = const Color(0xFFEBF3EE);
+                        badgeText = deepForestGreen;
+                      }
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: badgeBg,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            trimmedCategory,
+                            style: TextStyle(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w700,
+                              color: badgeText,
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
+                      );
+                    },
                   ),
                 Text(
                   title,
