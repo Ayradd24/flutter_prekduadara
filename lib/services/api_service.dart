@@ -599,6 +599,12 @@ class ApiService {
   }
 
   static StoreSettingsConfig? _cachedStoreSettings;
+  static OperationalSettingsStatus? _cachedOperationalStatus;
+
+  /// Reset cache pengaturan operasional (berguna untuk testing)
+  static void clearOperationalStatusCache() {
+    _cachedOperationalStatus = null;
+  }
 
   /// Ambil konfigurasi toko (tarif biaya bungkus, aturan pembulatan, info struk) dari /api/settings.
   /// Menggunakan nilai default (Rp 2.000/porsi & kelipatan Rp 500 terdekat) jika offline/belum tersedia.
@@ -617,10 +623,13 @@ class ApiService {
       if (response.statusCode == 200) {
         final json = jsonDecode(response.body);
         if (json is Map && json['success'] == true && json['data'] is Map) {
-          final parsed = StoreSettingsConfig.fromJson(
-            Map<String, dynamic>.from(json['data'] as Map),
-          );
+          final dataMap = Map<String, dynamic>.from(json['data'] as Map);
+          final parsed = StoreSettingsConfig.fromJson(dataMap);
           _cachedStoreSettings = parsed;
+          _cachedOperationalStatus = OperationalSettingsStatus.fromJson(
+            dataMap,
+            fetchedAt: DateTime.now(),
+          );
           debugPrint(
             '✅ Ambil pengaturan toko sukses: bungkus=Rp ${parsed.packagingFeePerPortion}, pembulatan=${parsed.aturanPembulatan} (step=${parsed.roundingStep})',
           );
@@ -634,10 +643,397 @@ class ApiService {
     return _cachedStoreSettings ?? const StoreSettingsConfig();
   }
 
+  /// Ambil status jam operasional & Auto-Close Kasir dari /api/settings/operational
+  /// dengan fallback otomatis ke /api/settings serta evaluasi jam lokal WIB saat offline.
+  static Future<OperationalSettingsStatus> ambilStatusOperasional({
+    bool forceRefresh = false,
+  }) async {
+    if (!forceRefresh && _cachedOperationalStatus != null) {
+      return _cachedOperationalStatus!;
+    }
+
+    final activeBase = await getBaseUrl();
+    final now = DateTime.now();
+
+    // 1. Prioritaskan endpoint khusus /api/settings/operational
+    try {
+      final url = Uri.parse('$activeBase/settings/operational');
+      final response = await http.get(url).timeout(const Duration(seconds: 4));
+      if (response.statusCode == 200) {
+        final json = jsonDecode(response.body);
+        if (json is Map && json['success'] == true && json['data'] is Map) {
+          final parsed = OperationalSettingsStatus.fromJson(
+            Map<String, dynamic>.from(json['data'] as Map),
+            fetchedAt: now,
+          );
+          _cachedOperationalStatus = parsed;
+          debugPrint(
+            '✅ Status operasional (/settings/operational): autoClose=${parsed.autoCloseCashier}, locked=${parsed.isCashierLocked}, jam=${parsed.openTime}-${parsed.closeTime}',
+          );
+          return parsed;
+        }
+      }
+    } catch (e) {
+      debugPrint('⚠️ Endpoint /settings/operational gagal, coba /settings: $e');
+    }
+
+    // 2. Fallback ke /api/settings (kompatibel dengan server lama maupun baru)
+    try {
+      final url = Uri.parse('$activeBase/settings');
+      final response = await http.get(url).timeout(const Duration(seconds: 4));
+      if (response.statusCode == 200) {
+        final json = jsonDecode(response.body);
+        if (json is Map && json['success'] == true && json['data'] is Map) {
+          final dataMap = Map<String, dynamic>.from(json['data'] as Map);
+          _cachedStoreSettings = StoreSettingsConfig.fromJson(dataMap);
+          final parsed = OperationalSettingsStatus.fromJson(
+            dataMap,
+            fetchedAt: now,
+          );
+          _cachedOperationalStatus = parsed;
+          debugPrint(
+            '✅ Status operasional (/settings): autoClose=${parsed.autoCloseCashier}, locked=${parsed.isCashierLocked}, jam=${parsed.openTime}-${parsed.closeTime}',
+          );
+          return parsed;
+        }
+      }
+    } catch (e) {
+      debugPrint('⚠️ Gagal ambil status operasional dari /settings: $e');
+    }
+
+    // 3. Fallback offline: gunakan konfigurasi terakhir (dievaluasi ulang secara lokal terhadap jam WIB)
+    return _cachedOperationalStatus ?? const OperationalSettingsStatus();
+  }
+
   /// Cek koneksi ke server backend
   static Future<bool> cekKoneksi() async {
     final activeBase = await getBaseUrl();
     return _isBackendReachable(activeBase);
+  }
+}
+
+/// Model status Jam Operasional & Auto-Close Kasir dari /api/settings/operational atau /api/settings
+class OperationalSettingsStatus {
+  static const List<int> defaultActiveDays = [1, 2, 3, 4, 5, 6, 7];
+
+  static const Map<String, int> _dayNameToIso = {
+    '1': 1, 'sen': 1, 'senin': 1, 'mon': 1, 'monday': 1,
+    '2': 2, 'sel': 2, 'selasa': 2, 'tue': 2, 'tuesday': 2,
+    '3': 3, 'rab': 3, 'rabu': 3, 'wed': 3, 'wednesday': 3,
+    '4': 4, 'kam': 4, 'kamis': 4, 'thu': 4, 'thursday': 4,
+    '5': 5, 'jum': 5, 'jumat': 5, "jum'at": 5, 'fri': 5, 'friday': 5,
+    '6': 6, 'sab': 6, 'sabtu': 6, 'sat': 6, 'saturday': 6,
+    '7': 7, '0': 7, 'min': 7, 'mgg': 7, 'minggu': 7, 'ahad': 7, 'sun': 7, 'sunday': 7,
+  };
+
+  static const Map<int, String> _isoToDayName = {
+    1: 'Senin',
+    2: 'Selasa',
+    3: 'Rabu',
+    4: 'Kamis',
+    5: 'Jumat',
+    6: 'Sabtu',
+    7: 'Minggu',
+  };
+
+  final bool autoCloseCashier;
+  final bool? serverIsCashierLocked;
+  final bool? serverIsWithinHours;
+  final String openTime;
+  final String closeTime;
+  final String weekdayOpenTime;
+  final String weekdayCloseTime;
+  final String weekendOpenTime;
+  final String weekendCloseTime;
+  final List<int> activeDays;
+  final String? lockMessage;
+  final String? serverTimeWib;
+  final DateTime? fetchedAt;
+
+  const OperationalSettingsStatus({
+    this.autoCloseCashier = false,
+    this.serverIsCashierLocked,
+    this.serverIsWithinHours,
+    this.openTime = '09:30',
+    this.closeTime = '22:00',
+    this.weekdayOpenTime = '09:30',
+    this.weekdayCloseTime = '22:00',
+    this.weekendOpenTime = '09:00',
+    this.weekendCloseTime = '23:00',
+    this.activeDays = defaultActiveDays,
+    this.lockMessage,
+    this.serverTimeWib,
+    this.fetchedAt,
+  });
+
+  static String normalizeTimeHHMM(dynamic rawValue, {String fallback = '09:30'}) {
+    if (rawValue == null) return fallback;
+    final match = RegExp(r'(\d{1,2})[:.](\d{2})').firstMatch(rawValue.toString().trim());
+    if (match == null) return fallback;
+    final h = int.tryParse(match.group(1)!);
+    final m = int.tryParse(match.group(2)!);
+    if (h == null || m == null || h < 0 || h > 23 || m < 0 || m > 59) {
+      return fallback;
+    }
+    return '${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}';
+  }
+
+  static int _timeHHMMToMinutes(String hhmm) {
+    final parts = hhmm.split(':');
+    if (parts.length != 2) return 0;
+    final h = int.tryParse(parts[0]) ?? 0;
+    final m = int.tryParse(parts[1]) ?? 0;
+    return h * 60 + m;
+  }
+
+  static bool? _parseOptionalBool(dynamic val) {
+    if (val == null) return null;
+    if (val is bool) return val;
+    if (val is num) return val != 0;
+    final str = val.toString().trim().toLowerCase();
+    if (str == 'true' || str == '1' || str == 'yes') return true;
+    if (str == 'false' || str == '0' || str == 'no') return false;
+    return null;
+  }
+
+  static List<int> parseActiveDays(
+    dynamic raw, {
+    List<int> fallback = defaultActiveDays,
+  }) {
+    if (raw == null) return List<int>.from(fallback);
+
+    final tokens = <dynamic>[];
+    if (raw is List) {
+      tokens.addAll(raw);
+    } else if (raw is Map) {
+      raw.forEach((key, val) {
+        if (_parseOptionalBool(val) == true) {
+          tokens.add(key);
+        }
+      });
+    } else if (raw is String) {
+      final trimmed = raw.trim();
+      if (trimmed.isEmpty) return <int>[];
+      if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
+        try {
+          return parseActiveDays(jsonDecode(trimmed), fallback: fallback);
+        } catch (_) {}
+      }
+      tokens.addAll(
+        trimmed.split(RegExp(r'[\s,;]+')).where((t) => t.trim().isNotEmpty),
+      );
+    } else {
+      return List<int>.from(fallback);
+    }
+
+    final parsed = <int>{};
+    for (final token in tokens) {
+      final iso = _dayNameToIso[token.toString().trim().toLowerCase()];
+      if (iso != null) parsed.add(iso);
+    }
+    final list = parsed.toList()..sort();
+    return list;
+  }
+
+  factory OperationalSettingsStatus.fromJson(
+    Map<String, dynamic> json, {
+    DateTime? fetchedAt,
+  }) {
+    final Map<String, dynamic> source = json['operational'] is Map
+        ? Map<String, dynamic>.from(json['operational'] as Map)
+        : json;
+
+    final autoClose = _parseOptionalBool(
+          source['auto_close_cashier'] ??
+              source['auto_close_kasir'] ??
+              source['autoCloseKasir'] ??
+              source['autoCloseCashier'] ??
+              json['auto_close_cashier'] ??
+              json['autoCloseKasir'],
+        ) ??
+        false;
+
+    final serverLocked = _parseOptionalBool(
+      source['is_cashier_locked'] ??
+          source['isCashierLocked'] ??
+          json['is_cashier_locked'] ??
+          json['isCashierLocked'],
+    );
+
+    final serverWithin = _parseOptionalBool(
+      source['is_within_hours'] ??
+          source['isWithinHours'] ??
+          json['is_within_hours'] ??
+          json['isWithinHours'],
+    );
+
+    final weekdayOpen = normalizeTimeHHMM(
+      source['weekday_open_time'] ??
+          source['jam_buka_weekday'] ??
+          json['jamBukaWeekday'] ??
+          source['open_time'] ??
+          json['open_time'],
+      fallback: '09:30',
+    );
+    final weekdayClose = normalizeTimeHHMM(
+      source['weekday_close_time'] ??
+          source['jam_tutup_weekday'] ??
+          json['jamTutupWeekday'] ??
+          source['close_time'] ??
+          json['close_time'],
+      fallback: '22:00',
+    );
+    final weekendOpen = normalizeTimeHHMM(
+      source['weekend_open_time'] ??
+          source['jam_buka_weekend'] ??
+          json['jamBukaWeekend'] ??
+          source['open_time'] ??
+          json['open_time'],
+      fallback: weekdayOpen,
+    );
+    final weekendClose = normalizeTimeHHMM(
+      source['weekend_close_time'] ??
+          source['jam_tutup_weekend'] ??
+          json['jamTutupWeekend'] ??
+          source['close_time'] ??
+          json['close_time'],
+      fallback: weekdayClose,
+    );
+
+    final nowWib = (fetchedAt ?? DateTime.now()).toUtc().add(const Duration(hours: 7));
+    final isWeekendNow =
+        nowWib.weekday == DateTime.saturday || nowWib.weekday == DateTime.sunday;
+
+    final openTime = normalizeTimeHHMM(
+      source['open_time'] ?? json['open_time'],
+      fallback: isWeekendNow ? weekendOpen : weekdayOpen,
+    );
+    final closeTime = normalizeTimeHHMM(
+      source['close_time'] ?? json['close_time'],
+      fallback: isWeekendNow ? weekendClose : weekdayClose,
+    );
+
+    final rawActiveDays = source['active_days'] ??
+        source['activeDays'] ??
+        json['active_days'] ??
+        json['activeDays'];
+    final activeDays = parseActiveDays(rawActiveDays);
+
+    final rawLockMsg =
+        (source['lock_message'] ?? source['lockMessage'] ?? json['lock_message'])
+            ?.toString()
+            .trim();
+    final rawServerTime =
+        (source['server_time_wib'] ?? source['server_time'])?.toString().trim();
+
+    return OperationalSettingsStatus(
+      autoCloseCashier: autoClose,
+      serverIsCashierLocked: serverLocked,
+      serverIsWithinHours: serverWithin,
+      openTime: openTime,
+      closeTime: closeTime,
+      weekdayOpenTime: weekdayOpen,
+      weekdayCloseTime: weekdayClose,
+      weekendOpenTime: weekendOpen,
+      weekendCloseTime: weekendClose,
+      activeDays: activeDays,
+      lockMessage: (rawLockMsg != null && rawLockMsg.isNotEmpty) ? rawLockMsg : null,
+      serverTimeWib:
+          (rawServerTime != null && rawServerTime.isNotEmpty) ? rawServerTime : null,
+      fetchedAt: fetchedAt,
+    );
+  }
+
+  /// Konversi DateTime lokal/UTC ke komponen waktu WIB (UTC+7 / Asia/Jakarta)
+  static DateTime toWib(DateTime dt) => dt.toUtc().add(const Duration(hours: 7));
+
+  String openTimeForWeekday(int isoWeekday) {
+    final isWeekend =
+        isoWeekday == DateTime.saturday || isoWeekday == DateTime.sunday;
+    return isWeekend ? weekendOpenTime : weekdayOpenTime;
+  }
+
+  String closeTimeForWeekday(int isoWeekday) {
+    final isWeekend =
+        isoWeekday == DateTime.saturday || isoWeekday == DateTime.sunday;
+    return isWeekend ? weekendCloseTime : weekdayCloseTime;
+  }
+
+  /// Evaluasi lokal apakah waktu [now] (dalam WIB) berada di dalam jam operasional aktif
+  bool isWithinOperatingHoursAt(DateTime now) {
+    final wib = toWib(now);
+    if (!activeDays.contains(wib.weekday)) {
+      return false;
+    }
+
+    final todayOpen = openTimeForWeekday(wib.weekday);
+    final todayClose = closeTimeForWeekday(wib.weekday);
+
+    final openMinutes = _timeHHMMToMinutes(todayOpen);
+    final closeMinutes = _timeHHMMToMinutes(todayClose);
+    final nowMinutes = wib.hour * 60 + wib.minute;
+
+    if (closeMinutes > openMinutes) {
+      return nowMinutes >= openMinutes && nowMinutes < closeMinutes;
+    } else if (closeMinutes < openMinutes) {
+      // Jadwal lewat tengah malam (contoh 18:00 - 02:00)
+      return nowMinutes >= openMinutes || nowMinutes < closeMinutes;
+    }
+    return false;
+  }
+
+  /// Evaluasi status kunci kasir:
+  /// - Jika [autoCloseCashier] nonaktif -> selalu terbuka (false).
+  /// - Jika status `is_cashier_locked` dari server baru saja diambil (< 55 detik) -> ikuti server.
+  /// - Jika offline / respons lama / server belum menyediakan `is_cashier_locked` -> evaluasi ulang jam lokal WIB.
+  bool isCashierLockedAt({DateTime? now, bool preferServer = true}) {
+    if (!autoCloseCashier) return false;
+
+    final referenceNow = now ?? DateTime.now();
+    if (preferServer && serverIsCashierLocked != null) {
+      if (fetchedAt == null ||
+          referenceNow.difference(fetchedAt!).abs() < const Duration(seconds: 55)) {
+        return serverIsCashierLocked!;
+      }
+    }
+
+    return !isWithinOperatingHoursAt(referenceNow);
+  }
+
+  bool get isCashierLocked => isCashierLockedAt();
+
+  /// Teks jadwal operasional hari ini dalam WIB (misal: `09:30 – 22:00 WIB`)
+  String scheduleRangeText({DateTime? now}) {
+    final wib = toWib(now ?? DateTime.now());
+    final todayOpen = openTimeForWeekday(wib.weekday);
+    final todayClose = closeTimeForWeekday(wib.weekday);
+    return '$todayOpen – $todayClose WIB';
+  }
+
+  /// Teks informasi jam buka kembali berikutnya (misal: `Buka pukul 09:30 WIB`)
+  String reopenInfoText({DateTime? now}) {
+    final wib = toWib(now ?? DateTime.now());
+    final todayOpen = openTimeForWeekday(wib.weekday);
+    final openMinutes = _timeHHMMToMinutes(todayOpen);
+    final nowMinutes = wib.hour * 60 + wib.minute;
+
+    if (activeDays.contains(wib.weekday) && nowMinutes < openMinutes) {
+      return 'Buka pukul $todayOpen WIB';
+    }
+
+    for (int offset = 1; offset <= 7; offset++) {
+      final nextDay = ((wib.weekday - 1 + offset) % 7) + 1;
+      if (activeDays.contains(nextDay)) {
+        final nextOpen = openTimeForWeekday(nextDay);
+        if (offset == 1) {
+          return 'Buka pukul $nextOpen WIB';
+        }
+        final dayName = _isoToDayName[nextDay] ?? 'besok';
+        return 'Buka $dayName pukul $nextOpen WIB';
+      }
+    }
+
+    return 'Buka pukul $openTime WIB';
   }
 }
 

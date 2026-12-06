@@ -153,11 +153,17 @@ class _TransaksiPageState extends State<TransaksiPage>
   String _orderNotes = '';
   bool _isTransactionCompleted = false;
   StoreSettingsConfig _storeSettings = const StoreSettingsConfig();
+  OperationalSettingsStatus _operationalStatus =
+      const OperationalSettingsStatus();
+  bool _isCheckingOperationalStatus = false;
   late List<MenuItemData> _allMenuItems;
   final Map<String, int> _initialCounts = {};
   Timer? _sessionTimer;
+  Timer? _operationalTimer;
   bool _isAutoRedirecting = false;
   String? _resolvedKasir;
+
+  bool get _isCashierLocked => _operationalStatus.isCashierLocked;
 
   @override
   void initState() {
@@ -198,10 +204,16 @@ class _TransaksiPageState extends State<TransaksiPage>
 
     _syncOrderedItemsFromCatalog();
     _loadStoreSettings();
+    _checkOperationalStatus(forceRefresh: true);
     _refreshMenuCatalog();
     _sessionTimer = Timer.periodic(widget.sessionCheckInterval, (_) {
       if (mounted) {
         _checkActiveSession();
+      }
+    });
+    _operationalTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (mounted) {
+        _checkOperationalStatus(forceRefresh: true);
       }
     });
   }
@@ -210,6 +222,7 @@ class _TransaksiPageState extends State<TransaksiPage>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _sessionTimer?.cancel();
+    _operationalTimer?.cancel();
     super.dispose();
   }
 
@@ -217,6 +230,48 @@ class _TransaksiPageState extends State<TransaksiPage>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && mounted) {
       _checkActiveSession();
+      _checkOperationalStatus(forceRefresh: true);
+    }
+  }
+
+  Future<void> _checkOperationalStatus({
+    bool forceRefresh = true,
+    bool showFeedback = false,
+  }) async {
+    if (!mounted) return;
+    if (showFeedback) {
+      setState(() => _isCheckingOperationalStatus = true);
+    }
+    try {
+      final status = await ApiService.ambilStatusOperasional(
+        forceRefresh: forceRefresh,
+      );
+      if (!mounted) return;
+      setState(() {
+        _operationalStatus = status;
+        _isCheckingOperationalStatus = false;
+      });
+      if (showFeedback) {
+        final locked = status.isCashierLocked;
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              locked
+                  ? 'Kasir masih terkunci — ${status.reopenInfoText()}'
+                  : 'Toko buka — transaksi dapat dilanjutkan.',
+            ),
+            backgroundColor: locked ? const Color(0xFFB91C1C) : deepForestGreen,
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      }
+    } catch (e) {
+      debugPrint('⚠️ Gagal mengecek status operasional di Transaksi: $e');
+      if (mounted) {
+        setState(() => _isCheckingOperationalStatus = false);
+      }
     }
   }
 
@@ -238,6 +293,7 @@ class _TransaksiPageState extends State<TransaksiPage>
       beforeRedirect: () {
         _isAutoRedirecting = true;
         _sessionTimer?.cancel();
+        _operationalTimer?.cancel();
       },
     );
   }
@@ -1375,12 +1431,30 @@ class _TransaksiPageState extends State<TransaksiPage>
     );
   }
 
-  void _handlePrintAndSave() {
+  Future<void> _handlePrintAndSave() async {
     if (_orderedItems.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Pilih minimal 1 menu untuk pesanan'),
           duration: Duration(seconds: 1),
+        ),
+      );
+      return;
+    }
+
+    // Evaluasi ulang status operasional sebelum membuka pembayaran
+    await _checkOperationalStatus(forceRefresh: true);
+    if (!mounted) return;
+    if (_isCashierLocked) {
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Kasir terkunci — Toko tutup (${_operationalStatus.reopenInfoText()}).',
+          ),
+          backgroundColor: const Color(0xFFB91C1C),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 3),
         ),
       );
       return;
@@ -1433,6 +1507,97 @@ class _TransaksiPageState extends State<TransaksiPage>
                         // Pesanan Baru Title & Tombol Kembali
                         _buildSubHeaderRow(),
                         const SizedBox(height: 14),
+
+                        // Peringatan jika kasir terkunci karena toko tutup
+                        if (_isCashierLocked) ...[
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFEF2F2),
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(
+                                color: const Color(0xFFFCA5A5),
+                                width: 1.2,
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Row(
+                                  children: [
+                                    Icon(
+                                      Icons.lock_clock_rounded,
+                                      size: 18,
+                                      color: Color(0xFFB91C1C),
+                                    ),
+                                    SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        'Kasir Terkunci — Toko Tutup',
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w800,
+                                          color: Color(0xFF991B1B),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  '${_operationalStatus.reopenInfoText()} • Transaksi baru dinonaktifkan sementara.',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: Color(0xFF7F1D1D),
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                SizedBox(
+                                  height: 36,
+                                  child: ElevatedButton.icon(
+                                    onPressed: _isCheckingOperationalStatus
+                                        ? null
+                                        : () => _checkOperationalStatus(
+                                              forceRefresh: true,
+                                              showFeedback: true,
+                                            ),
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: deepForestGreen,
+                                      foregroundColor: warmCream,
+                                      elevation: 0,
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                    ),
+                                    icon: _isCheckingOperationalStatus
+                                        ? const SizedBox(
+                                            width: 12,
+                                            height: 12,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                              color: warmCream,
+                                            ),
+                                          )
+                                        : const Icon(
+                                            Icons.refresh_rounded,
+                                            size: 15,
+                                          ),
+                                    label: const Text(
+                                      'Cek Status Ulang',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                        ],
 
                         // Pesanan Card
                         _buildPesananCard(),
@@ -2218,6 +2383,8 @@ class _TransaksiPageState extends State<TransaksiPage>
 
   // --- Print & Save Button ---
   Widget _buildPrintButton() {
+    final bool isLocked = _isCashierLocked;
+
     return Container(
       width: double.infinity,
       height: 52,
@@ -2225,7 +2392,8 @@ class _TransaksiPageState extends State<TransaksiPage>
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: deepForestGreen.withValues(alpha: 0.22),
+            color: (isLocked ? const Color(0xFF991B1B) : deepForestGreen)
+                .withValues(alpha: 0.22),
             blurRadius: 14,
             offset: const Offset(0, 5),
           ),
@@ -2235,6 +2403,8 @@ class _TransaksiPageState extends State<TransaksiPage>
         style: ElevatedButton.styleFrom(
           backgroundColor: deepForestGreen,
           foregroundColor: warmCream,
+          disabledBackgroundColor: const Color(0xFF991B1B),
+          disabledForegroundColor: warmCream,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
             side: BorderSide(
@@ -2244,15 +2414,21 @@ class _TransaksiPageState extends State<TransaksiPage>
           ),
           elevation: 0,
         ),
-        onPressed: _handlePrintAndSave,
-        child: const Row(
+        onPressed: isLocked ? null : _handlePrintAndSave,
+        child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.print_outlined, size: 19, color: warmCream),
-            SizedBox(width: 8),
+            Icon(
+              isLocked ? Icons.lock_outline_rounded : Icons.print_outlined,
+              size: 19,
+              color: warmCream,
+            ),
+            const SizedBox(width: 8),
             Text(
-              '+ SIMPAN & CETAK STRUK',
-              style: TextStyle(
+              isLocked
+                  ? 'KASIR TERKUNCI — TOKO TUTUP'
+                  : '+ SIMPAN & CETAK STRUK',
+              style: const TextStyle(
                 fontSize: 13.5,
                 fontWeight: FontWeight.w800,
                 letterSpacing: 0.6,

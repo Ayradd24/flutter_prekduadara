@@ -30,6 +30,10 @@ class BerandaPage extends StatefulWidget {
   final Future<int?> Function()? readPasskeyVersion;
   final Future<void> Function()? clearSession;
   final Duration sessionCheckInterval;
+  final Future<OperationalSettingsStatus> Function({bool forceRefresh})?
+      fetchOperationalStatus;
+  final Duration operationalCheckInterval;
+  final DateTime Function()? nowProvider;
 
   const BerandaPage({
     super.key,
@@ -39,6 +43,9 @@ class BerandaPage extends StatefulWidget {
     this.readPasskeyVersion,
     this.clearSession,
     this.sessionCheckInterval = const Duration(seconds: 5),
+    this.fetchOperationalStatus,
+    this.operationalCheckInterval = const Duration(minutes: 1),
+    this.nowProvider,
   });
 
   @override
@@ -60,10 +67,20 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
   bool _isLoadingOmset = true;
   Timer? _omsetTimer;
   Timer? _sessionTimer;
+  Timer? _operationalTimer;
+
+  OperationalSettingsStatus _operationalStatus =
+      const OperationalSettingsStatus();
+  bool _isCheckingOperationalStatus = false;
 
   late List<MenuItemData> _menuProducts;
   bool _isLoadingProducts = false;
   String _selectedCategoryFilter = 'Semua';
+
+  DateTime get _currentTime => widget.nowProvider?.call() ?? DateTime.now();
+
+  bool get _isCashierLocked =>
+      _operationalStatus.isCashierLockedAt(now: _currentTime);
 
   String get _effectiveKasir {
     if (_currentKasir != null && _currentKasir!.isNotEmpty && _currentKasir != 'Pilih Kasir') {
@@ -124,6 +141,7 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
     _loadProductsFromDatabase();
     _loadCashiers();
     _fetchOmsetData();
+    _checkOperationalStatus(forceRefresh: true);
     _omsetTimer = Timer.periodic(const Duration(seconds: 8), (_) {
       if (mounted) {
         _fetchOmsetData();
@@ -133,6 +151,11 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
     _sessionTimer = Timer.periodic(widget.sessionCheckInterval, (_) {
       if (mounted) {
         _checkActiveSession();
+      }
+    });
+    _operationalTimer = Timer.periodic(widget.operationalCheckInterval, (_) {
+      if (mounted) {
+        _checkOperationalStatus(forceRefresh: true);
       }
     });
   }
@@ -151,6 +174,61 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && mounted) {
       _checkActiveSession();
+      _checkOperationalStatus(forceRefresh: true);
+    }
+  }
+
+  /// Ambil & evaluasi status Jam Operasional + Auto-Close Kasir dari backend (dan jam lokal WIB sebagai cadangan)
+  Future<void> _checkOperationalStatus({
+    bool forceRefresh = true,
+    bool showFeedback = false,
+  }) async {
+    if (!mounted) return;
+    if (showFeedback) {
+      setState(() => _isCheckingOperationalStatus = true);
+    }
+
+    try {
+      final fetcher =
+          widget.fetchOperationalStatus ?? ApiService.ambilStatusOperasional;
+      final status = await fetcher(forceRefresh: forceRefresh);
+      if (!mounted) return;
+
+      setState(() {
+        _operationalStatus = status;
+        _isCheckingOperationalStatus = false;
+      });
+
+      if (showFeedback) {
+        final now = _currentTime;
+        final locked = status.isCashierLockedAt(now: now);
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              locked
+                  ? 'Kasir masih terkunci — ${status.reopenInfoText(now: now)}'
+                  : 'Toko buka — akses kasir telah dibuka kembali.',
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: Colors.white,
+              ),
+            ),
+            backgroundColor: locked ? const Color(0xFFB91C1C) : deepForestGreen,
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 2),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      debugPrint('⚠️ Gagal mengecek status operasional: $e');
+      if (mounted) {
+        setState(() => _isCheckingOperationalStatus = false);
+      }
     }
   }
 
@@ -168,6 +246,7 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
         _isAutoRedirecting = true;
         _omsetTimer?.cancel();
         _sessionTimer?.cancel();
+        _operationalTimer?.cancel();
       },
     );
   }
@@ -208,6 +287,7 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _omsetTimer?.cancel();
     _sessionTimer?.cancel();
+    _operationalTimer?.cancel();
     super.dispose();
   }
 
@@ -347,6 +427,7 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
   }
 
   void _addItem(String name, int price) {
+    if (_isCashierLocked) return;
     OrderStateService.addItem(name);
     setState(() {
       _itemCounts[name] = OrderStateService.getItemCount(name);
@@ -354,6 +435,7 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
   }
 
   void _removeItem(String name) {
+    if (_isCashierLocked) return;
     OrderStateService.removeItem(name);
     setState(() {
       _itemCounts[name] = OrderStateService.getItemCount(name);
@@ -396,6 +478,7 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
                     top: false,
                     child: RefreshIndicator(
                       onRefresh: () async {
+                        await _checkOperationalStatus(forceRefresh: true);
                         await _fetchOmsetData();
                         await _loadProductsFromDatabase();
                       },
@@ -417,6 +500,12 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
                             // Cashier Status Card
                             _buildCashierStatusCard(),
                             const SizedBox(height: 12),
+
+                            // Banner Peringatan Kunci Kasir saat Toko Tutup (Auto-Close)
+                            if (_isCashierLocked) ...[
+                              _buildCashierLockedBanner(),
+                              const SizedBox(height: 12),
+                            ],
 
                             // Omset Shift Card
                             _buildOmsetCard(),
@@ -579,6 +668,7 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
   // --- Cashier Status Card ---
   Widget _buildCashierStatusCard() {
     final namaKasir = _effectiveKasir.replaceAll(RegExp(r'\s*\(.*?\)'), '').trim();
+    final bool isLocked = _isCashierLocked;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
@@ -593,10 +683,10 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
             decoration: BoxDecoration(
-              color: onlinePillBg,
+              color: isLocked ? const Color(0xFFFEE2E2) : onlinePillBg,
               borderRadius: BorderRadius.circular(999),
             ),
-            child: const Row(
+            child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 SizedBox(
@@ -604,18 +694,19 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
                   height: 7,
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: onlinePillGreen,
+                      color:
+                          isLocked ? const Color(0xFFDC2626) : onlinePillGreen,
                       shape: BoxShape.circle,
                     ),
                   ),
                 ),
-                SizedBox(width: 6),
+                const SizedBox(width: 6),
                 Text(
-                  'Online',
+                  isLocked ? 'Toko Tutup' : 'Online',
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
-                    color: onlinePillGreen,
+                    color: isLocked ? const Color(0xFFB91C1C) : onlinePillGreen,
                   ),
                 ),
               ],
@@ -647,6 +738,184 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
                 ),
               ],
             ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // --- Banner Peringatan Kunci Kasir (Toko Tutup / Auto-Close) ---
+  Widget _buildCashierLockedBanner() {
+    final now = _currentTime;
+    final reopenLabel = _operationalStatus.reopenInfoText(now: now);
+    final scheduleLabel = _operationalStatus.scheduleRangeText(now: now);
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFEF2F2),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFFCA5A5), width: 1.3),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: const BoxDecoration(
+                  color: Color(0xFFFEE2E2),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.lock_clock_rounded,
+                  color: Color(0xFFB91C1C),
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Kasir Terkunci — Toko Tutup',
+                      style: TextStyle(
+                        fontFamily: 'serif',
+                        fontFamilyFallback: ['Georgia', 'Times New Roman', 'serif'],
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF991B1B),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.schedule_rounded,
+                          size: 14,
+                          color: Color(0xFFB91C1C),
+                        ),
+                        const SizedBox(width: 5),
+                        Expanded(
+                          child: Text(
+                            '$reopenLabel • Jadwal $scheduleLabel',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFFB91C1C),
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          const Text(
+            'Pembuatan transaksi baru dinonaktifkan sementara. Silakan lakukan rekap dan tutup shift melalui Log Transaksi atau menu Sidebar.',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: Color(0xFF7F1D1D),
+              height: 1.4,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: ElevatedButton.icon(
+                  onPressed: _isCheckingOperationalStatus
+                      ? null
+                      : () => _checkOperationalStatus(
+                            forceRefresh: true,
+                            showFeedback: true,
+                          ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: deepForestGreen,
+                    foregroundColor: warmCream,
+                    disabledBackgroundColor:
+                        deepForestGreen.withValues(alpha: 0.65),
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  icon: _isCheckingOperationalStatus
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: warmCream,
+                          ),
+                        )
+                      : const Icon(
+                          Icons.refresh_rounded,
+                          size: 16,
+                          color: warmCream,
+                        ),
+                  label: const Text(
+                    'Cek Status Ulang',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: warmCream,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton.icon(
+                onPressed: () async {
+                  await Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => LogTransaksiPage(
+                        currentKasir: _effectiveKasir,
+                        currentShift: _effectiveShift,
+                      ),
+                    ),
+                  );
+                  if (mounted) {
+                    _fetchOmsetData();
+                    _checkOperationalStatus(forceRefresh: true);
+                  }
+                },
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFF991B1B),
+                  backgroundColor: cardWhite,
+                  side: const BorderSide(color: Color(0xFFFCA5A5), width: 1.1),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                icon: const Icon(Icons.assignment_turned_in_outlined, size: 15),
+                label: const Text(
+                  'Rekap Shift',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -1123,18 +1392,22 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
               if (count > 0) ...[
                 InkWell(
                   borderRadius: BorderRadius.circular(10),
-                  onTap: () => _removeItem(title),
+                  onTap: _isCashierLocked ? null : () => _removeItem(title),
                   child: Container(
                     width: 32,
                     height: 32,
                     decoration: BoxDecoration(
-                      color: warmCream,
+                      color: _isCashierLocked
+                          ? const Color(0xFFE7E5E4)
+                          : warmCream,
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(color: warmBorder),
                     ),
-                    child: const Icon(
+                    child: Icon(
                       Icons.remove_rounded,
-                      color: deepForestGreen,
+                      color: _isCashierLocked
+                          ? const Color(0xFFA8A29E)
+                          : deepForestGreen,
                       size: 16,
                     ),
                   ),
@@ -1154,18 +1427,24 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
               ],
               InkWell(
                 borderRadius: BorderRadius.circular(10),
-                onTap: () => _addItem(title, price),
+                onTap: _isCashierLocked ? null : () => _addItem(title, price),
                 child: Container(
                   width: 32,
                   height: 32,
                   decoration: BoxDecoration(
-                    color: deepForestGreen,
+                    color: _isCashierLocked
+                        ? const Color(0xFFD6D3CD)
+                        : deepForestGreen,
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: const Icon(
-                    Icons.add_rounded,
-                    color: warmCream,
-                    size: 17,
+                  child: Icon(
+                    _isCashierLocked
+                        ? Icons.lock_outline_rounded
+                        : Icons.add_rounded,
+                    color: _isCashierLocked
+                        ? const Color(0xFF78716C)
+                        : warmCream,
+                    size: _isCashierLocked ? 15 : 17,
                   ),
                 ),
               ),
@@ -1251,20 +1530,26 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
       }
     });
 
+    final bool isLocked = _isCashierLocked;
+
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: deepForestGreen.withValues(alpha: 0.24),
+            color: (isLocked ? const Color(0xFF991B1B) : deepForestGreen)
+                .withValues(alpha: 0.24),
             blurRadius: 16,
             offset: const Offset(0, 6),
           ),
         ],
       ),
       child: ElevatedButton(
-        onPressed: () async {
+        onPressed: isLocked
+            ? null
+            : () async {
+          if (_isCashierLocked) return;
           if (!hasOrder) {
             ScaffoldMessenger.of(context).hideCurrentSnackBar();
             ScaffoldMessenger.of(context).showSnackBar(
@@ -1314,6 +1599,7 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
 
           if (mounted) {
             _fetchOmsetData();
+            _checkOperationalStatus(forceRefresh: true);
             if (result == true) {
               OrderStateService.clearOrder();
               setState(() {
@@ -1341,6 +1627,8 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
         style: ElevatedButton.styleFrom(
           backgroundColor: deepForestGreen,
           foregroundColor: warmCream,
+          disabledBackgroundColor: const Color(0xFF991B1B),
+          disabledForegroundColor: warmCream,
           padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 18),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
@@ -1362,8 +1650,10 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
                     color: Colors.white.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: const Icon(
-                    Icons.receipt_long_rounded,
+                  child: Icon(
+                    isLocked
+                        ? Icons.lock_outline_rounded
+                        : Icons.receipt_long_rounded,
                     color: warmCream,
                     size: 20,
                   ),
@@ -1372,16 +1662,27 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'KONFIRMASI & BAYAR',
-                      style: TextStyle(
+                    Text(
+                      isLocked
+                          ? 'KASIR TERKUNCI — TOKO TUTUP'
+                          : 'KONFIRMASI & BAYAR',
+                      style: const TextStyle(
                         fontSize: 13.5,
                         fontWeight: FontWeight.w800,
                         color: warmCream,
                         letterSpacing: 0.6,
                       ),
                     ),
-                    if (hasOrder)
+                    if (isLocked)
+                      Text(
+                        _operationalStatus.reopenInfoText(now: _currentTime),
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: warmCream.withValues(alpha: 0.88),
+                        ),
+                      )
+                    else if (hasOrder)
                       Text(
                         '$totalCount Item • ${_formatRupiah(totalPrice)}',
                         style: TextStyle(
@@ -1395,8 +1696,10 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
                 ),
               ],
             ),
-            const Icon(
-              Icons.arrow_forward_rounded,
+            Icon(
+              isLocked
+                  ? Icons.block_rounded
+                  : Icons.arrow_forward_rounded,
               color: warmCream,
               size: 20,
             ),
