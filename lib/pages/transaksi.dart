@@ -91,10 +91,11 @@ class OrderItem {
   int quantity;
   List<String?> sambalPerPortion;
 
-  /// Pilihan sambal hanya berlaku untuk kategori Paket Menu.
+  /// Pilihan sambal dihilangkan hanya untuk kategori Minuman
+  /// (tetap tersedia untuk Paket Menu & Tambahan).
   static bool isSambalEligibleCategory(String category) {
     final normalized = category.trim().toLowerCase();
-    return normalized == 'paket menu' || normalized.contains('paket');
+    return normalized != 'minuman' && !normalized.contains('minuman');
   }
 
   bool get supportsSambal => isSambalEligibleCategory(menuItem.category);
@@ -144,6 +145,8 @@ class TransaksiPage extends StatefulWidget {
   final Future<int?> Function()? readPasskeyVersion;
   final Future<void> Function()? clearSession;
   final Duration sessionCheckInterval;
+  final Future<StoreSettingsConfig> Function({bool forceRefresh})?
+      fetchStoreSettings;
 
   const TransaksiPage({
     super.key,
@@ -155,6 +158,7 @@ class TransaksiPage extends StatefulWidget {
     this.readPasskeyVersion,
     this.clearSession,
     this.sessionCheckInterval = const Duration(seconds: 5),
+    this.fetchStoreSettings,
   });
 
   @override
@@ -230,6 +234,7 @@ class _TransaksiPageState extends State<TransaksiPage>
     _operationalTimer = Timer.periodic(const Duration(minutes: 1), (_) {
       if (mounted) {
         _checkOperationalStatus(forceRefresh: true);
+        _loadStoreSettings(forceRefresh: true);
       }
     });
   }
@@ -247,6 +252,7 @@ class _TransaksiPageState extends State<TransaksiPage>
     if (state == AppLifecycleState.resumed && mounted) {
       _checkActiveSession();
       _checkOperationalStatus(forceRefresh: true);
+      _loadStoreSettings(forceRefresh: true);
     }
   }
 
@@ -324,7 +330,10 @@ class _TransaksiPageState extends State<TransaksiPage>
 
       final supportsSambal =
           OrderItem.isSambalEligibleCategory(matchedItem.category);
-      final defaultSambal = supportsSambal ? 'Sambal Bawang' : null;
+      final isGeprek = matchedItem.category.toLowerCase().contains('paket') ||
+          matchedItem.title.toLowerCase().contains('geprek');
+      final defaultSambal =
+          (supportsSambal && isGeprek) ? 'Sambal Bawang' : null;
       final normalizedTitle = title.trim().toLowerCase();
 
       final existingIndex = _orderedItems.indexWhere(
@@ -416,11 +425,17 @@ class _TransaksiPageState extends State<TransaksiPage>
     return _formatCurrency(amount);
   }
 
-  Future<void> _loadStoreSettings() async {
-    final cfg = await ApiService.ambilPengaturanToko();
+  Future<void> _loadStoreSettings({bool forceRefresh = true}) async {
+    final cfg = await (widget.fetchStoreSettings?.call(
+          forceRefresh: forceRefresh,
+        ) ??
+        ApiService.ambilPengaturanToko(forceRefresh: forceRefresh));
     if (mounted) {
       setState(() {
         _storeSettings = cfg;
+        if (!_storeSettings.isPaymentMethodEnabled(_paymentMethod)) {
+          _paymentMethod = _storeSettings.preferredPaymentMethod;
+        }
       });
     }
   }
@@ -1465,8 +1480,12 @@ class _TransaksiPageState extends State<TransaksiPage>
       return;
     }
 
-    // Evaluasi ulang status operasional sebelum membuka pembayaran
-    await _checkOperationalStatus(forceRefresh: true);
+    final selectedBeforeRefresh = _paymentMethod;
+    // Evaluasi ulang status operasional & channel pembayaran sebelum membuka pembayaran
+    await Future.wait([
+      _checkOperationalStatus(forceRefresh: true),
+      _loadStoreSettings(forceRefresh: true),
+    ]);
     if (!mounted) return;
     if (_isCashierLocked) {
       ScaffoldMessenger.of(context).hideCurrentSnackBar();
@@ -1476,6 +1495,21 @@ class _TransaksiPageState extends State<TransaksiPage>
             'Kasir terkunci — Toko tutup (${_operationalStatus.reopenInfoText()}).',
           ),
           backgroundColor: const Color(0xFFB91C1C),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 3),
+        ),
+      );
+      return;
+    }
+
+    if (!_storeSettings.isPaymentMethodEnabled(selectedBeforeRefresh)) {
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Metode $selectedBeforeRefresh sedang dinonaktifkan. Beralih ke ${_storeSettings.preferredPaymentMethod}.',
+          ),
+          backgroundColor: warmTerracotta,
           behavior: SnackBarBehavior.floating,
           duration: const Duration(seconds: 3),
         ),
@@ -1975,6 +2009,70 @@ class _TransaksiPageState extends State<TransaksiPage>
     );
   }
 
+  Widget _buildPaymentMethodOption({
+    required String value,
+    required String label,
+    required IconData icon,
+    required bool enabled,
+  }) {
+    final bool isSelected = enabled && _paymentMethod == value;
+    return Expanded(
+      child: InkWell(
+        onTap: enabled
+            ? () {
+                setState(() {
+                  _paymentMethod = value;
+                });
+              }
+            : null,
+        borderRadius: BorderRadius.circular(12),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+          decoration: BoxDecoration(
+            color: !enabled
+                ? const Color(0xFFF3F1EC)
+                : (isSelected ? deepForestGreen : warmCream),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: !enabled
+                  ? const Color(0xFFE5E0D8)
+                  : (isSelected ? deepForestGreen : warmBorder),
+              width: 1.2,
+            ),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                enabled ? icon : Icons.block_rounded,
+                size: 18,
+                color: !enabled
+                    ? const Color(0xFFA8A29E)
+                    : (isSelected ? warmCream : const Color(0xFF44403C)),
+              ),
+              const SizedBox(width: 7),
+              Flexible(
+                child: Text(
+                  enabled ? label : '$label (Nonaktif)',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: enabled ? 13.5 : 12,
+                    fontWeight: FontWeight.w700,
+                    color: !enabled
+                        ? const Color(0xFFA8A29E)
+                        : (isSelected ? warmCream : const Color(0xFF44403C)),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   // --- Payment Method Selector Card ---
   Widget _buildPaymentMethodSelector() {
     return Container(
@@ -1999,98 +2097,18 @@ class _TransaksiPageState extends State<TransaksiPage>
           const SizedBox(height: 11),
           Row(
             children: [
-              // Tunai Option
-              Expanded(
-                child: InkWell(
-                  onTap: () {
-                    setState(() {
-                      _paymentMethod = 'Tunai';
-                    });
-                  },
-                  borderRadius: BorderRadius.circular(12),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 180),
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    decoration: BoxDecoration(
-                      color: _paymentMethod == 'Tunai' ? deepForestGreen : warmCream,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: _paymentMethod == 'Tunai' ? deepForestGreen : warmBorder,
-                        width: 1.2,
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          Icons.payments_outlined,
-                          size: 19,
-                          color: _paymentMethod == 'Tunai'
-                              ? warmCream
-                              : const Color(0xFF44403C),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          'Tunai',
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w700,
-                            color: _paymentMethod == 'Tunai'
-                                ? warmCream
-                                : const Color(0xFF44403C),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+              _buildPaymentMethodOption(
+                value: 'Tunai',
+                label: 'Tunai',
+                icon: Icons.payments_outlined,
+                enabled: _storeSettings.channelTunai,
               ),
               const SizedBox(width: 10),
-              // QRIS Option
-              Expanded(
-                child: InkWell(
-                  onTap: () {
-                    setState(() {
-                      _paymentMethod = 'QRIS';
-                    });
-                  },
-                  borderRadius: BorderRadius.circular(12),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 180),
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    decoration: BoxDecoration(
-                      color: _paymentMethod == 'QRIS' ? deepForestGreen : warmCream,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: _paymentMethod == 'QRIS' ? deepForestGreen : warmBorder,
-                        width: 1.2,
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          Icons.qr_code_2_rounded,
-                          size: 19,
-                          color: _paymentMethod == 'QRIS'
-                              ? warmCream
-                              : const Color(0xFF44403C),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          'QRIS',
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w700,
-                            color: _paymentMethod == 'QRIS'
-                                ? warmCream
-                                : const Color(0xFF44403C),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+              _buildPaymentMethodOption(
+                value: 'QRIS',
+                label: 'QRIS',
+                icon: Icons.qr_code_2_rounded,
+                enabled: _storeSettings.channelQris,
               ),
             ],
           ),
@@ -2182,7 +2200,7 @@ class _TransaksiPageState extends State<TransaksiPage>
                                 ),
                               ),
 
-                              // Pilihan Sambal hanya untuk menu kategori Paket Menu
+                              // Pilihan Sambal tersedia untuk Paket Menu & Tambahan (kecuali Minuman)
                               if (order.supportsSambal) ...[
                                 const SizedBox(height: 5),
                                 if (!isMulti)

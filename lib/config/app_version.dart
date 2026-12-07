@@ -5,8 +5,8 @@
 class AppVersion {
   AppVersion._();
 
-  static const String _defaultVersion = '1.1.10';
-  static const int _defaultBuildNumber = 24;
+  static const String _defaultVersion = '1.1.11';
+  static const int _defaultBuildNumber = 25;
 
   static const String _envVersion = String.fromEnvironment('APP_VERSION');
   static const int _envBuildNumber = int.fromEnvironment(

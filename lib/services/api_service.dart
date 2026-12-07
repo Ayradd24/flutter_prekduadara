@@ -601,9 +601,10 @@ class ApiService {
   static StoreSettingsConfig? _cachedStoreSettings;
   static OperationalSettingsStatus? _cachedOperationalStatus;
 
-  /// Reset cache pengaturan operasional (berguna untuk testing)
+  /// Reset cache pengaturan toko & operasional (berguna untuk testing)
   static void clearOperationalStatusCache() {
     _cachedOperationalStatus = null;
+    _cachedStoreSettings = null;
   }
 
   /// Ambil konfigurasi toko (tarif biaya bungkus, aturan pembulatan, info struk) dari /api/settings.
@@ -1047,6 +1048,8 @@ class StoreSettingsConfig {
   final int roundingStep;
   final String roundingMode; // 'nearest' | 'up' | 'down' | 'none'
   final String pesanFooter;
+  final bool channelTunai;
+  final bool channelQris;
 
   const StoreSettingsConfig({
     this.namaWarung = 'PREK DUA DARA',
@@ -1057,7 +1060,20 @@ class StoreSettingsConfig {
     this.roundingStep = 500,
     this.roundingMode = 'nearest',
     this.pesanFooter = '',
+    this.channelTunai = true,
+    this.channelQris = true,
   });
+
+  bool isPaymentMethodEnabled(String method) {
+    final upper = method.trim().toUpperCase();
+    if (upper.contains('QRIS')) return channelQris;
+    if (upper.contains('TUNAI') || upper.contains('CASH')) {
+      return channelTunai;
+    }
+    return true;
+  }
+
+  String get preferredPaymentMethod => channelTunai ? 'Tunai' : 'QRIS';
 
   factory StoreSettingsConfig.fromJson(Map<String, dynamic> json) {
     final rawBiaya =
@@ -1102,6 +1118,18 @@ class StoreSettingsConfig {
 
     final rawNama = (json['namaWarung'] ?? json['nama_warung'] ?? '').toString().trim();
 
+    bool parsedTunai = OperationalSettingsStatus._parseOptionalBool(
+          json['channelTunai'] ?? json['channel_tunai'],
+        ) ??
+        true;
+    final bool parsedQris = OperationalSettingsStatus._parseOptionalBool(
+          json['channelQris'] ?? json['channel_qris'],
+        ) ??
+        true;
+    if (!parsedTunai && !parsedQris) {
+      parsedTunai = true; // Minimal 1 channel aktif sebagai pengaman
+    }
+
     return StoreSettingsConfig(
       namaWarung: rawNama.isNotEmpty ? rawNama : 'PREK DUA DARA',
       slogan: (json['slogan'] ?? 'Spesial Ayam Geprek & Geprek Bakar').toString().trim(),
@@ -1112,6 +1140,8 @@ class StoreSettingsConfig {
       roundingStep: parsedStep,
       roundingMode: parsedMode,
       pesanFooter: (json['pesanFooter'] ?? json['pesan_footer'] ?? '').toString().trim(),
+      channelTunai: parsedTunai,
+      channelQris: parsedQris,
     );
   }
 

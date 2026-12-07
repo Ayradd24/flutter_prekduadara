@@ -18,7 +18,7 @@ void main() {
     OrderStateService.resetMenuCatalog();
   });
 
-  test('OrderItem enables sambal only for Paket Menu category', () {
+  test('OrderItem enables sambal for Paket Menu & Tambahan and disables it for Minuman', () {
     const paket = MenuItemData(
       id: '1',
       title: 'Ayam Geprek Bakar + Es Teh',
@@ -35,6 +35,14 @@ void main() {
       imageUrl: '',
       description: 'Tambahan ayam geprek',
     );
+    const tambahanLain = MenuItemData(
+      id: '5',
+      title: 'Nasi Putih',
+      category: 'Tambahan',
+      price: 5000,
+      imageUrl: '',
+      description: 'Tambahan nasi',
+    );
     const minuman = MenuItemData(
       id: '6',
       title: 'Es Teh Manis',
@@ -49,30 +57,37 @@ void main() {
       quantity: 2,
       defaultSambal: 'Sambal Bawang',
     );
-    final tambahanOrder = OrderItem(
+    final tambahanGeprekOrder = OrderItem(
       menuItem: tambahanGeprek,
       quantity: 2,
-      sambalPerPortion: ['Sambal Bawang', 'Sambal Ijo'],
       defaultSambal: 'Sambal Bawang',
+    );
+    final tambahanLainOrder = OrderItem(
+      menuItem: tambahanLain,
+      quantity: 1,
     );
     final minumanOrder = OrderItem(
       menuItem: minuman,
-      quantity: 1,
+      quantity: 2,
+      sambalPerPortion: ['Sambal Bawang', 'Sambal Ijo'],
       defaultSambal: 'Sambal Bawang',
     );
 
     expect(paketOrder.supportsSambal, isTrue);
     expect(paketOrder.sambalPerPortion, equals(['Sambal Bawang', 'Sambal Bawang']));
 
-    expect(tambahanOrder.supportsSambal, isFalse);
-    expect(tambahanOrder.sambalPerPortion, equals([null, null]));
+    expect(tambahanGeprekOrder.supportsSambal, isTrue);
+    expect(tambahanGeprekOrder.sambalPerPortion, equals(['Sambal Bawang', 'Sambal Bawang']));
+
+    expect(tambahanLainOrder.supportsSambal, isTrue);
+    expect(tambahanLainOrder.sambalPerPortion, equals([null]));
 
     expect(minumanOrder.supportsSambal, isFalse);
-    expect(minumanOrder.sambalPerPortion, equals([null]));
+    expect(minumanOrder.sambalPerPortion, equals([null, null]));
   });
 
   testWidgets(
-    'TransaksiPage hides sambal picker for Tambahan and Minuman and shows it only for Paket Menu',
+    'TransaksiPage hides sambal picker only for Minuman and keeps it for Paket Menu & Tambahan',
     (WidgetTester tester) async {
       const paket = MenuItemData(
         id: '1',
@@ -90,6 +105,14 @@ void main() {
         imageUrl: '',
         description: 'Tambahan dengan kata geprek',
       );
+      const tambahanLain = MenuItemData(
+        id: '5',
+        title: 'Nasi Putih',
+        category: 'Tambahan',
+        price: 5000,
+        imageUrl: '',
+        description: 'Tambahan nasi',
+      );
       const minuman = MenuItemData(
         id: '7',
         title: 'Es Jeruk Peras',
@@ -99,29 +122,28 @@ void main() {
         description: 'Minuman segar',
       );
 
-      // Uji dulu hanya Tambahan + Minuman -> tidak ada pilihan sambal sama sekali
+      // Uji khusus Minuman -> tidak ada pilihan sambal sama sekali
       await tester.pumpWidget(
         const MaterialApp(
           home: TransaksiPage(
             currentKasir: 'Rian',
             currentShift: 'Shift Pagi',
-            initialMenuItems: [paket, tambahanGeprek, minuman],
+            initialMenuItems: [paket, tambahanGeprek, tambahanLain, minuman],
             initialItemCounts: {
-              'Ayam Geprek (Tanpa Nasi)': 2,
-              'Es Jeruk Peras': 1,
+              'Es Jeruk Peras': 2,
             },
           ),
         ),
       );
       await tester.pump();
 
-      expect(find.text('Ayam Geprek (Tanpa Nasi)'), findsOneWidget);
       expect(find.text('Es Jeruk Peras'), findsOneWidget);
       expect(find.text('Sambal: '), findsNothing);
       expect(find.textContaining('Pilih Sambal'), findsNothing);
       expect(find.textContaining('Sambal Bawang'), findsNothing);
 
-      // Uji campuran Paket Menu + Tambahan + Minuman -> pilihan sambal hanya muncul 1x untuk Paket Menu
+      // Uji campuran Paket Menu + Tambahan (Geprek & non-Geprek) + Minuman:
+      // Pilihan sambal muncul 3x (Paket Menu, Tambahan Geprek, Tambahan Nasi Putih), tidak muncul untuk Minuman
       OrderStateService.clearOrder();
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpWidget(
@@ -129,11 +151,12 @@ void main() {
           home: TransaksiPage(
             currentKasir: 'Rian',
             currentShift: 'Shift Pagi',
-            initialMenuItems: [paket, tambahanGeprek, minuman],
+            initialMenuItems: [paket, tambahanGeprek, tambahanLain, minuman],
             initialItemCounts: {
               'Ayam Geprek Biasa + Es Teh': 1,
-              'Ayam Geprek (Tanpa Nasi)': 2,
-              'Es Jeruk Peras': 1,
+              'Ayam Geprek (Tanpa Nasi)': 1,
+              'Nasi Putih': 1,
+              'Es Jeruk Peras': 2,
             },
           ),
         ),
@@ -141,8 +164,12 @@ void main() {
       await tester.pump();
 
       expect(find.text('Ayam Geprek Biasa + Es Teh'), findsOneWidget);
-      expect(find.text('Sambal: '), findsOneWidget);
-      expect(find.text('🌶️ Sambal Bawang'), findsOneWidget);
+      expect(find.text('Ayam Geprek (Tanpa Nasi)'), findsOneWidget);
+      expect(find.text('Nasi Putih'), findsOneWidget);
+      expect(find.text('Es Jeruk Peras'), findsOneWidget);
+      expect(find.text('Sambal: '), findsNWidgets(3));
+      expect(find.text('🌶️ Sambal Bawang'), findsNWidgets(2));
+      expect(find.text('+ Pilih Sambal'), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox.shrink());
     },
