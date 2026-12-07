@@ -55,12 +55,10 @@ void main() {
     final paketOrder = OrderItem(
       menuItem: paket,
       quantity: 2,
-      defaultSambal: 'Sambal Bawang',
     );
     final tambahanGeprekOrder = OrderItem(
       menuItem: tambahanGeprek,
       quantity: 2,
-      defaultSambal: 'Sambal Bawang',
     );
     final tambahanLainOrder = OrderItem(
       menuItem: tambahanLain,
@@ -74,10 +72,10 @@ void main() {
     );
 
     expect(paketOrder.supportsSambal, isTrue);
-    expect(paketOrder.sambalPerPortion, equals(['Sambal Bawang', 'Sambal Bawang']));
+    expect(paketOrder.sambalPerPortion, equals([null, null]));
 
     expect(tambahanGeprekOrder.supportsSambal, isTrue);
-    expect(tambahanGeprekOrder.sambalPerPortion, equals(['Sambal Bawang', 'Sambal Bawang']));
+    expect(tambahanGeprekOrder.sambalPerPortion, equals([null, null]));
 
     expect(tambahanLainOrder.supportsSambal, isTrue);
     expect(tambahanLainOrder.sambalPerPortion, equals([null]));
@@ -168,8 +166,17 @@ void main() {
       expect(find.text('Nasi Putih'), findsOneWidget);
       expect(find.text('Es Jeruk Peras'), findsOneWidget);
       expect(find.text('Sambal: '), findsNWidgets(3));
-      expect(find.text('🌶️ Sambal Bawang'), findsNWidgets(2));
-      expect(find.text('+ Pilih Sambal'), findsOneWidget);
+      expect(find.text('+ Pilih Sambal'), findsNWidgets(3));
+      expect(find.textContaining('Sambal Bawang'), findsNothing);
+
+      // Pilih salah satu sambal dari picker -> berubah menjadi Sambal Matah pada item tersebut
+      await tester.tap(find.text('+ Pilih Sambal').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sambal Matah'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('🌶️ Sambal Matah'), findsOneWidget);
+      expect(find.text('+ Pilih Sambal'), findsNWidgets(2));
 
       await tester.pumpWidget(const SizedBox.shrink());
     },

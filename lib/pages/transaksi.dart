@@ -330,10 +330,7 @@ class _TransaksiPageState extends State<TransaksiPage>
 
       final supportsSambal =
           OrderItem.isSambalEligibleCategory(matchedItem.category);
-      final isGeprek = matchedItem.category.toLowerCase().contains('paket') ||
-          matchedItem.title.toLowerCase().contains('geprek');
-      final defaultSambal =
-          (supportsSambal && isGeprek) ? 'Sambal Bawang' : null;
+      const String? defaultSambal = null;
       final normalizedTitle = title.trim().toLowerCase();
 
       final existingIndex = _orderedItems.indexWhere(
@@ -479,15 +476,17 @@ class _TransaksiPageState extends State<TransaksiPage>
 
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (ctx) {
         return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-            child: Column(
+          child: SingleChildScrollView(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+              child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -651,6 +650,7 @@ class _TransaksiPageState extends State<TransaksiPage>
                   ),
                 ],
               ],
+            ),
             ),
           ),
         );
