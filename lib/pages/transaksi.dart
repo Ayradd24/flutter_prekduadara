@@ -91,29 +91,45 @@ class OrderItem {
   int quantity;
   List<String?> sambalPerPortion;
 
+  /// Pilihan sambal hanya berlaku untuk kategori Paket Menu.
+  static bool isSambalEligibleCategory(String category) {
+    final normalized = category.trim().toLowerCase();
+    return normalized == 'paket menu' || normalized.contains('paket');
+  }
+
+  bool get supportsSambal => isSambalEligibleCategory(menuItem.category);
+
   OrderItem({
     required this.menuItem,
     required this.quantity,
     List<String?>? sambalPerPortion,
     String? defaultSambal,
-  }) : sambalPerPortion = sambalPerPortion ??
-            List<String?>.generate(
-              quantity,
-              (_) => defaultSambal,
-            );
+  }) : sambalPerPortion = isSambalEligibleCategory(menuItem.category)
+            ? (sambalPerPortion ??
+                List<String?>.generate(
+                  quantity,
+                  (_) => defaultSambal,
+                ))
+            : List<String?>.filled(quantity, null, growable: true);
 
   int get totalPrice => menuItem.price * quantity;
 
   void syncPortions({String? defaultSambal}) {
+    final effectiveDefault = supportsSambal ? defaultSambal : null;
     if (sambalPerPortion.length < quantity) {
       sambalPerPortion.addAll(
         List<String?>.generate(
           quantity - sambalPerPortion.length,
-          (_) => defaultSambal,
+          (_) => effectiveDefault,
         ),
       );
     } else if (sambalPerPortion.length > quantity) {
       sambalPerPortion = sambalPerPortion.sublist(0, quantity);
+    }
+    if (!supportsSambal) {
+      for (int i = 0; i < sambalPerPortion.length; i++) {
+        sambalPerPortion[i] = null;
+      }
     }
   }
 }
@@ -306,9 +322,9 @@ class _TransaksiPageState extends State<TransaksiPage>
       final matchedItem = OrderStateService.findMenuItem(title, _allMenuItems);
       if (matchedItem == null) return;
 
-      final isGeprek = matchedItem.category.toLowerCase().contains('paket') ||
-          matchedItem.title.toLowerCase().contains('geprek');
-      final defaultSambal = isGeprek ? 'Sambal Bawang' : null;
+      final supportsSambal =
+          OrderItem.isSambalEligibleCategory(matchedItem.category);
+      final defaultSambal = supportsSambal ? 'Sambal Bawang' : null;
       final normalizedTitle = title.trim().toLowerCase();
 
       final existingIndex = _orderedItems.indexWhere(
@@ -322,14 +338,16 @@ class _TransaksiPageState extends State<TransaksiPage>
         final updated = OrderItem(
           menuItem: matchedItem,
           quantity: existing.quantity,
-          sambalPerPortion: existing.sambalPerPortion,
+          sambalPerPortion: supportsSambal ? existing.sambalPerPortion : null,
           defaultSambal: defaultSambal,
         );
         updated.syncPortions(defaultSambal: defaultSambal);
         _orderedItems[existingIndex] = updated;
       } else {
-        final savedSambal = OrderStateService.getSambalChoices(title) ??
-            OrderStateService.getSambalChoices(matchedItem.title);
+        final savedSambal = supportsSambal
+            ? (OrderStateService.getSambalChoices(title) ??
+                OrderStateService.getSambalChoices(matchedItem.title))
+            : null;
         final orderItem = OrderItem(
           menuItem: matchedItem,
           quantity: count,
@@ -437,6 +455,7 @@ class _TransaksiPageState extends State<TransaksiPage>
 
 
   void _showSambalPicker(OrderItem order, {int portionIndex = 0}) {
+    if (!order.supportsSambal) return;
     order.syncPortions();
     final bool isMultiPortion = order.quantity > 1;
     final currentSambal = (portionIndex < order.sambalPerPortion.length)
@@ -645,7 +664,9 @@ class _TransaksiPageState extends State<TransaksiPage>
       item.syncPortions();
       final Map<String?, int> sambalCounts = {};
       for (var s in item.sambalPerPortion) {
-        sambalCounts[s] = (sambalCounts[s] ?? 0) + 1;
+        final effectiveSambal = item.supportsSambal ? s : null;
+        sambalCounts[effectiveSambal] =
+            (sambalCounts[effectiveSambal] ?? 0) + 1;
       }
 
       sambalCounts.forEach((sambalOpt, qty) {
@@ -657,7 +678,9 @@ class _TransaksiPageState extends State<TransaksiPage>
           'quantity': qty,
           'subtotal': item.menuItem.price * qty,
         };
-        if (sambalOpt != null && sambalOpt.trim().isNotEmpty) {
+        if (item.supportsSambal &&
+            sambalOpt != null &&
+            sambalOpt.trim().isNotEmpty) {
           map['sambal'] = sambalOpt.trim();
         }
         itemsPayload.add(map);
@@ -1467,6 +1490,64 @@ class _TransaksiPageState extends State<TransaksiPage>
     }
   }
 
+  Widget _buildSambalPickerRow(OrderItem order, {required int portionIndex}) {
+    final currentSambal = (portionIndex < order.sambalPerPortion.length)
+        ? order.sambalPerPortion[portionIndex]
+        : null;
+    final hasSelection = currentSambal != null;
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text(
+            'Sambal: ',
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: Color(0xFF44403C),
+            ),
+          ),
+          InkWell(
+            onTap: () => _showSambalPicker(order, portionIndex: portionIndex),
+            borderRadius: BorderRadius.circular(8),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+              decoration: BoxDecoration(
+                color: hasSelection ? const Color(0xFFFFF1E6) : warmCream,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: hasSelection ? const Color(0xFFF5D0B5) : warmBorder,
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    hasSelection ? '🌶️ $currentSambal' : '+ Pilih Sambal',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: hasSelection
+                          ? const Color(0xFFB85316)
+                          : subTextGrey,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Icon(
+                    Icons.arrow_drop_down_rounded,
+                    size: 14,
+                    color: hasSelection ? warmTerracotta : subTextGrey,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return AnnotatedRegion<SystemUiOverlayStyle>(
@@ -2100,137 +2181,25 @@ class _TransaksiPageState extends State<TransaksiPage>
                                   fontFeatures: [FontFeature.tabularFigures()],
                                 ),
                               ),
-                              const SizedBox(height: 5),
 
-                              // Pilihan Sambal: Satuan atau Per-Porsi (Tampil Atas-Bawah)
-                              if (!isMulti)
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 4),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      const Text(
-                                        'Sambal: ',
-                                        style: TextStyle(
-                                          fontSize: 11.5,
-                                          fontWeight: FontWeight.w600,
-                                          color: Color(0xFF44403C),
-                                        ),
+                              // Pilihan Sambal hanya untuk menu kategori Paket Menu
+                              if (order.supportsSambal) ...[
+                                const SizedBox(height: 5),
+                                if (!isMulti)
+                                  _buildSambalPickerRow(order, portionIndex: 0)
+                                else
+                                  Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: List.generate(
+                                      order.quantity,
+                                      (pIndex) => _buildSambalPickerRow(
+                                        order,
+                                        portionIndex: pIndex,
                                       ),
-                                      InkWell(
-                                        onTap: () => _showSambalPicker(order, portionIndex: 0),
-                                        borderRadius: BorderRadius.circular(8),
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(
-                                              horizontal: 9, vertical: 4),
-                                          decoration: BoxDecoration(
-                                            color: order.sambalPerPortion[0] != null
-                                                ? const Color(0xFFFFF1E6)
-                                                : warmCream,
-                                            borderRadius: BorderRadius.circular(8),
-                                            border: Border.all(
-                                              color: order.sambalPerPortion[0] != null
-                                                  ? const Color(0xFFF5D0B5)
-                                                  : warmBorder,
-                                            ),
-                                          ),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Text(
-                                                order.sambalPerPortion[0] != null
-                                                    ? '🌶️ ${order.sambalPerPortion[0]}'
-                                                    : '+ Pilih Sambal',
-                                                style: TextStyle(
-                                                  fontSize: 11,
-                                                  fontWeight: FontWeight.w700,
-                                                  color: order.sambalPerPortion[0] != null
-                                                      ? const Color(0xFFB85316)
-                                                      : subTextGrey,
-                                                ),
-                                              ),
-                                              const SizedBox(width: 4),
-                                              Icon(
-                                                Icons.arrow_drop_down_rounded,
-                                                size: 14,
-                                                color: order.sambalPerPortion[0] != null
-                                                    ? warmTerracotta
-                                                    : subTextGrey,
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                    ],
+                                    ),
                                   ),
-                                )
-                              else
-                                // Daftar Porsi untuk menu yang sama (disusun atas bawah per porsi)
-                                Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: List.generate(order.quantity, (pIndex) {
-                                    final pSambal = order.sambalPerPortion[pIndex];
-                                    return Padding(
-                                      padding: const EdgeInsets.only(top: 4),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          const Text(
-                                            'Sambal: ',
-                                            style: TextStyle(
-                                              fontSize: 11.5,
-                                              fontWeight: FontWeight.w600,
-                                              color: Color(0xFF44403C),
-                                            ),
-                                          ),
-                                          InkWell(
-                                            onTap: () => _showSambalPicker(order, portionIndex: pIndex),
-                                            borderRadius: BorderRadius.circular(8),
-                                            child: Container(
-                                              padding: const EdgeInsets.symmetric(
-                                                  horizontal: 9, vertical: 4),
-                                              decoration: BoxDecoration(
-                                                color: pSambal != null
-                                                    ? const Color(0xFFFFF1E6)
-                                                    : warmCream,
-                                                borderRadius: BorderRadius.circular(8),
-                                                border: Border.all(
-                                                  color: pSambal != null
-                                                      ? const Color(0xFFF5D0B5)
-                                                      : warmBorder,
-                                                  width: 1,
-                                                ),
-                                              ),
-                                              child: Row(
-                                                mainAxisSize: MainAxisSize.min,
-                                                children: [
-                                                  Text(
-                                                    pSambal != null ? '🌶️ $pSambal' : '+ Pilih Sambal',
-                                                    style: TextStyle(
-                                                      fontSize: 11,
-                                                      fontWeight: FontWeight.w700,
-                                                      color: pSambal != null
-                                                          ? const Color(0xFFB85316)
-                                                          : subTextGrey,
-                                                    ),
-                                                  ),
-                                                  const SizedBox(width: 4),
-                                                  Icon(
-                                                    Icons.arrow_drop_down_rounded,
-                                                    size: 14,
-                                                    color: pSambal != null
-                                                        ? warmTerracotta
-                                                        : subTextGrey,
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    );
-                                  }),
-                                ),
+                              ],
                             ],
                           ),
                         ),
