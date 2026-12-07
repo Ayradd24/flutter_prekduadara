@@ -3,6 +3,7 @@ import '../services/api_service.dart';
 import '../services/order_state_service.dart';
 import '../services/secure_storage_service.dart';
 import '../pages/beranda.dart';
+import '../pages/catatan_kas.dart';
 import '../pages/log_transaksi.dart';
 import '../pages/login.dart';
 
@@ -33,6 +34,7 @@ class AppDrawer extends StatelessWidget {
 
     final isBeranda = currentPage == 'beranda';
     final isLogTransaksi = currentPage == 'log_transaksi';
+    final isCatatanKas = currentPage == 'catatan_kas';
 
     return Drawer(
       width: drawerWidth,
@@ -186,6 +188,29 @@ class AppDrawer extends StatelessWidget {
                           context,
                           MaterialPageRoute(
                             builder: (context) => LogTransaksiPage(
+                              currentKasir: currentKasir,
+                              currentShift: currentShift,
+                            ),
+                          ),
+                        );
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 12),
+
+                  // Tombol CATATAN KAS
+                  _buildDrawerButton(
+                    context: context,
+                    text: 'CATATAN KAS',
+                    icon: Icons.account_balance_wallet_rounded,
+                    isActive: isCatatanKas,
+                    onTap: () {
+                      Navigator.pop(context);
+                      if (currentPage != 'catatan_kas') {
+                        Navigator.pushReplacement(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) => CatatanKasPage(
                               currentKasir: currentKasir,
                               currentShift: currentShift,
                             ),

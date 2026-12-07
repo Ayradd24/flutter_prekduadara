@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'secure_storage_service.dart';
 
 class ApiService {
   static const String _configuredApiUrl = String.fromEnvironment(
@@ -706,11 +707,275 @@ class ApiService {
     return _cachedOperationalStatus ?? const OperationalSettingsStatus();
   }
 
+  /// Helper header HTTP standar dengan Authorization Bearer token sesi aktif (opsional)
+  static Future<Map<String, String>> _buildAuthHeaders() async {
+    final headers = <String, String>{
+      'Content-Type': 'application/json',
+    };
+    try {
+      final token = await SecureStorageService().getAuthToken();
+      if (token != null && token.trim().isNotEmpty) {
+        headers['Authorization'] = 'Bearer ${token.trim()}';
+      }
+    } catch (_) {}
+    return headers;
+  }
+
+  /// Ambil daftar pengeluaran laci & total pengeluaran dari GET /api/drawer-expenses?period=today
+  static Future<DrawerExpenseListResult> ambilPengeluaranLaci({
+    String period = 'today',
+  }) async {
+    final activeBase = await getBaseUrl();
+    final headers = await _buildAuthHeaders();
+
+    try {
+      final url = Uri.parse('$activeBase/drawer-expenses?period=$period');
+      final response =
+          await http.get(url, headers: headers).timeout(const Duration(seconds: 5));
+
+      Map<String, dynamic>? decoded;
+      try {
+        final parsed = jsonDecode(response.body);
+        if (parsed is Map<String, dynamic>) decoded = parsed;
+      } catch (_) {}
+
+      if (response.statusCode == 200 && decoded != null && decoded['success'] == true) {
+        final rawList = decoded['data'] is List ? decoded['data'] as List : const [];
+        final items = rawList
+            .whereType<Map>()
+            .map((m) => DrawerExpenseItem.fromJson(Map<String, dynamic>.from(m)))
+            .toList();
+
+        final rawTotal = decoded['total_amount'] ?? decoded['totalAmount'];
+        int totalAmount;
+        if (rawTotal is num) {
+          totalAmount = rawTotal.round();
+        } else {
+          final parsedNum = num.tryParse(rawTotal?.toString() ?? '');
+          totalAmount = parsedNum != null
+              ? parsedNum.round()
+              : items.fold<int>(0, (sum, e) => sum + e.amount);
+        }
+
+        return DrawerExpenseListResult(
+          success: true,
+          items: items,
+          totalAmount: totalAmount,
+          message: decoded['message']?.toString(),
+        );
+      }
+
+      final errMsg = decoded?['message']?.toString() ??
+          'Gagal memuat catatan kas (HTTP ${response.statusCode})';
+      return DrawerExpenseListResult(
+        success: false,
+        items: const [],
+        totalAmount: 0,
+        message: errMsg,
+      );
+    } catch (e) {
+      debugPrint('⚠️ Gagal ambil pengeluaran laci via $activeBase: $e');
+      _workingBaseUrl = null;
+      return DrawerExpenseListResult(
+        success: false,
+        items: const [],
+        totalAmount: 0,
+        message: 'Gagal terhubung ke server. Periksa koneksi internet Anda.',
+      );
+    }
+  }
+
+  /// Catat pengeluaran laci baru via POST /api/drawer-expenses
+  static Future<Map<String, dynamic>> simpanPengeluaranLaci({
+    required String description,
+    required int amount,
+    String? cashierName,
+  }) async {
+    final activeBase = await getBaseUrl();
+    final headers = await _buildAuthHeaders();
+
+    try {
+      final url = Uri.parse('$activeBase/drawer-expenses');
+      final body = <String, dynamic>{
+        'description': description.trim(),
+        'amount': amount,
+        if (cashierName != null && cashierName.trim().isNotEmpty)
+          'cashier_name': cashierName.trim(),
+      };
+
+      final response = await http
+          .post(url, headers: headers, body: jsonEncode(body))
+          .timeout(const Duration(seconds: 6));
+
+      Map<String, dynamic>? decoded;
+      try {
+        final parsed = jsonDecode(response.body);
+        if (parsed is Map<String, dynamic>) decoded = parsed;
+      } catch (_) {}
+
+      if ((response.statusCode == 200 || response.statusCode == 201) &&
+          decoded != null &&
+          decoded['success'] == true) {
+        final item = decoded['data'] is Map
+            ? DrawerExpenseItem.fromJson(
+                Map<String, dynamic>.from(decoded['data'] as Map),
+              )
+            : null;
+        return {
+          'success': true,
+          'message': decoded['message']?.toString() ??
+              'Pengeluaran laci berhasil dicatat',
+          'item': item,
+        };
+      }
+
+      return {
+        'success': false,
+        'message': decoded?['message']?.toString() ??
+            'Gagal menyimpan catatan kas (HTTP ${response.statusCode})',
+      };
+    } catch (e) {
+      debugPrint('⚠️ Gagal simpan pengeluaran laci via $activeBase: $e');
+      _workingBaseUrl = null;
+      return {
+        'success': false,
+        'message': 'Koneksi ke server gagal. Catatan belum tersimpan.',
+      };
+    }
+  }
+
+  /// Hapus catatan pengeluaran laci via DELETE /api/drawer-expenses/:id
+  static Future<Map<String, dynamic>> hapusPengeluaranLaci(int id) async {
+    final activeBase = await getBaseUrl();
+    final headers = await _buildAuthHeaders();
+
+    try {
+      final url = Uri.parse('$activeBase/drawer-expenses/$id');
+      final response = await http
+          .delete(url, headers: headers)
+          .timeout(const Duration(seconds: 6));
+
+      Map<String, dynamic>? decoded;
+      try {
+        final parsed = jsonDecode(response.body);
+        if (parsed is Map<String, dynamic>) decoded = parsed;
+      } catch (_) {}
+
+      if (response.statusCode == 200 &&
+          (decoded == null || decoded['success'] != false)) {
+        return {
+          'success': true,
+          'message': decoded?['message']?.toString() ??
+              'Catatan pengeluaran laci berhasil dihapus',
+        };
+      }
+
+      return {
+        'success': false,
+        'message': decoded?['message']?.toString() ??
+            'Gagal menghapus catatan kas (HTTP ${response.statusCode})',
+      };
+    } catch (e) {
+      debugPrint('⚠️ Gagal hapus pengeluaran laci #$id via $activeBase: $e');
+      _workingBaseUrl = null;
+      return {
+        'success': false,
+        'message': 'Koneksi ke server gagal. Catatan belum terhapus.',
+      };
+    }
+  }
+
   /// Cek koneksi ke server backend
   static Future<bool> cekKoneksi() async {
     final activeBase = await getBaseUrl();
     return _isBackendReachable(activeBase);
   }
+}
+
+/// Model satu catatan pengeluaran laci (/api/drawer-expenses)
+class DrawerExpenseItem {
+  final int id;
+  final String description;
+  final int amount;
+  final String? cashierName;
+  final DateTime? createdAt;
+  final String? createdAtWib;
+
+  const DrawerExpenseItem({
+    required this.id,
+    required this.description,
+    required this.amount,
+    this.cashierName,
+    this.createdAt,
+    this.createdAtWib,
+  });
+
+  factory DrawerExpenseItem.fromJson(Map<String, dynamic> json) {
+    final rawId = json['id'];
+    final parsedId = rawId is int ? rawId : int.tryParse(rawId?.toString() ?? '') ?? 0;
+
+    final rawAmount = json['amount'] ?? json['nominal'];
+    int parsedAmount = 0;
+    if (rawAmount is num) {
+      parsedAmount = rawAmount.round();
+    } else if (rawAmount != null) {
+      parsedAmount = num.tryParse(rawAmount.toString())?.round() ?? 0;
+    }
+
+    final rawCashier =
+        (json['cashier_name'] ?? json['cashierName'] ?? json['cashier'])
+            ?.toString()
+            .trim();
+    final rawCreatedAt = json['created_at'] ?? json['createdAt'];
+    final parsedCreatedAt = rawCreatedAt != null
+        ? DateTime.tryParse(rawCreatedAt.toString())
+        : null;
+    final rawCreatedAtWib =
+        (json['created_at_wib'] ?? json['createdAtWib'])?.toString().trim();
+
+    return DrawerExpenseItem(
+      id: parsedId,
+      description: (json['description'] ?? json['keterangan'] ?? '').toString().trim(),
+      amount: parsedAmount,
+      cashierName: (rawCashier != null && rawCashier.isNotEmpty) ? rawCashier : null,
+      createdAt: parsedCreatedAt,
+      createdAtWib:
+          (rawCreatedAtWib != null && rawCreatedAtWib.isNotEmpty) ? rawCreatedAtWib : null,
+    );
+  }
+
+  /// Format jam input WIB ringkas (contoh: `15:30 WIB`)
+  String get formattedTimeWib {
+    if (createdAtWib != null && createdAtWib!.isNotEmpty) {
+      final match = RegExp(r'(\d{2}:\d{2})(?::\d{2})?\s*WIB').firstMatch(createdAtWib!);
+      if (match != null) {
+        return '${match.group(1)} WIB';
+      }
+      return createdAtWib!;
+    }
+    if (createdAt != null) {
+      final wib = createdAt!.toUtc().add(const Duration(hours: 7));
+      final hh = wib.hour.toString().padLeft(2, '0');
+      final mm = wib.minute.toString().padLeft(2, '0');
+      return '$hh:$mm WIB';
+    }
+    return '-';
+  }
+}
+
+/// Hasil pengambilan daftar pengeluaran laci dari backend
+class DrawerExpenseListResult {
+  final bool success;
+  final List<DrawerExpenseItem> items;
+  final int totalAmount;
+  final String? message;
+
+  const DrawerExpenseListResult({
+    required this.success,
+    required this.items,
+    required this.totalAmount,
+    this.message,
+  });
 }
 
 /// Model status Jam Operasional & Auto-Close Kasir dari /api/settings/operational atau /api/settings

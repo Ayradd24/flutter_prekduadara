@@ -8,6 +8,7 @@ import '../services/receipt_service.dart';
 import '../services/secure_storage_service.dart';
 import '../services/session_guard.dart';
 import '../services/settings_service.dart';
+import '../widget/app_bottom_nav_bar.dart';
 import '../widget/app_drawer.dart';
 import 'login.dart';
 import 'beranda.dart';
@@ -662,6 +663,11 @@ class _LogTransaksiPageState extends State<LogTransaksiPage>
         backgroundColor: warmCream,
         endDrawer: AppDrawer(
           currentPage: 'log_transaksi',
+          currentKasir: _effectiveKasir,
+          currentShift: _effectiveShift,
+        ),
+        bottomNavigationBar: AppBottomNavBar(
+          currentIndex: 1,
           currentKasir: _effectiveKasir,
           currentShift: _effectiveShift,
         ),
