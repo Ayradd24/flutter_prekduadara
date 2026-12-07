@@ -5,8 +5,8 @@ import '../services/api_service.dart';
 import '../services/secure_storage_service.dart';
 import '../services/session_guard.dart';
 import '../services/settings_service.dart';
-import '../widget/app_bottom_nav_bar.dart';
 import '../widget/app_drawer.dart';
+import 'beranda.dart';
 import 'transaksi.dart';
 
 // Palette warna konsisten identitas web PrekDuaDara (selaras dengan Beranda & Log Transaksi)
@@ -405,111 +405,92 @@ class _CatatanKasPageState extends State<CatatanKasPage>
       child: Scaffold(
         key: _scaffoldKey,
         backgroundColor: _warmCream,
+        appBar: _buildAppBar(),
         endDrawer: AppDrawer(
           currentPage: 'catatan_kas',
           currentKasir: _effectiveKasir,
           currentShift: _effectiveShift,
         ),
-        bottomNavigationBar: AppBottomNavBar(
-          currentIndex: 2,
-          currentKasir: _effectiveKasir,
-          currentShift: _effectiveShift,
-        ),
-        body: Column(
-          children: [
-            _buildHeader(),
-            Expanded(
-              child: SafeArea(
-                top: false,
-                child: RefreshIndicator(
-                  onRefresh: () => _loadExpenses(),
-                  color: _deepForestGreen,
-                  backgroundColor: _cardWhite,
-                  child: SingleChildScrollView(
-                    physics: const AlwaysScrollableScrollPhysics(
-                      parent: BouncingScrollPhysics(),
-                    ),
-                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _buildSummaryCard(),
-                        const SizedBox(height: 16),
-                        _buildInputFormCard(),
-                        const SizedBox(height: 18),
-                        _buildHistoryHeader(),
-                        const SizedBox(height: 10),
-                        _buildHistoryList(),
-                      ],
-                    ),
-                  ),
-                ),
+        body: SafeArea(
+          top: false,
+          child: RefreshIndicator(
+            onRefresh: () => _loadExpenses(),
+            color: _deepForestGreen,
+            backgroundColor: _cardWhite,
+            child: SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(
+                parent: BouncingScrollPhysics(),
+              ),
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _buildSummaryCard(),
+                  const SizedBox(height: 16),
+                  _buildInputFormCard(),
+                  const SizedBox(height: 18),
+                  _buildHistoryHeader(),
+                  const SizedBox(height: 10),
+                  _buildHistoryList(),
+                ],
               ),
             ),
-          ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildHeader() {
-    final topPadding = MediaQuery.of(context).padding.top;
-    return Container(
-      decoration: const BoxDecoration(
-        color: _cardWhite,
-        border: Border(
-          bottom: BorderSide(color: _warmBorder, width: 1),
+  void _handleBackToBeranda() {
+    if (Navigator.canPop(context)) {
+      Navigator.pop(context);
+    } else {
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (context) => BerandaPage(
+            currentKasir: _effectiveKasir,
+            currentShift: _effectiveShift,
+          ),
+        ),
+      );
+    }
+  }
+
+  PreferredSizeWidget _buildAppBar() {
+    return AppBar(
+      backgroundColor: _cardWhite,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      titleSpacing: 0,
+      leading: IconButton(
+        tooltip: 'Kembali ke Beranda',
+        icon: const Icon(Icons.arrow_back_rounded, color: _deepForestGreen),
+        onPressed: _handleBackToBeranda,
+      ),
+      title: const Text(
+        'Catatan Kas',
+        style: TextStyle(
+          fontFamily: 'serif',
+          fontFamilyFallback: ['Georgia', 'Times New Roman', 'serif'],
+          fontSize: 23,
+          fontWeight: FontWeight.w700,
+          color: _deepForestGreen,
+          letterSpacing: -0.3,
         ),
       ),
-      padding: EdgeInsets.only(
-        top: topPadding > 0 ? topPadding + 8 : 12,
-        bottom: 12,
-        left: 18,
-        right: 12,
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          const Text(
-            'Catatan Kas',
-            style: TextStyle(
-              fontFamily: 'serif',
-              fontFamilyFallback: ['Georgia', 'Times New Roman', 'serif'],
-              fontSize: 25,
-              fontWeight: FontWeight.w700,
-              color: _deepForestGreen,
-              letterSpacing: -0.3,
-            ),
-          ),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              IconButton(
-                tooltip: 'Muat ulang catatan kas',
-                onPressed: _isLoading ? null : () => _loadExpenses(),
-                icon: _isLoading
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: _deepForestGreen,
-                        ),
-                      )
-                    : const Icon(
-                        Icons.refresh_rounded,
-                        color: _deepForestGreen,
-                        size: 22,
-                      ),
-              ),
-              HamburgerMenuButton(
-                onTap: () {
-                  _scaffoldKey.currentState?.openEndDrawer();
-                },
-              ),
-            ],
-          ),
-        ],
+      actions: [
+        HamburgerMenuButton(
+          onTap: () {
+            _scaffoldKey.currentState?.openEndDrawer();
+          },
+        ),
+        const SizedBox(width: 6),
+      ],
+      bottom: const PreferredSize(
+        preferredSize: Size.fromHeight(1),
+        child: Divider(height: 1, thickness: 1, color: _warmBorder),
       ),
     );
   }

@@ -8,7 +8,6 @@ import '../services/receipt_service.dart';
 import '../services/secure_storage_service.dart';
 import '../services/session_guard.dart';
 import '../services/settings_service.dart';
-import '../widget/app_bottom_nav_bar.dart';
 import '../widget/app_drawer.dart';
 import 'login.dart';
 import 'beranda.dart';
@@ -661,43 +660,28 @@ class _LogTransaksiPageState extends State<LogTransaksiPage>
       child: Scaffold(
         key: _scaffoldKey,
         backgroundColor: warmCream,
+        appBar: _buildAppBar(),
         endDrawer: AppDrawer(
           currentPage: 'log_transaksi',
           currentKasir: _effectiveKasir,
           currentShift: _effectiveShift,
         ),
-        bottomNavigationBar: AppBottomNavBar(
-          currentIndex: 1,
-          currentKasir: _effectiveKasir,
-          currentShift: _effectiveShift,
-        ),
-        body: Column(
-          children: [
-            // 1. Header Bar (Putih bersih dengan border hangat tipis)
-            _buildHeader(),
-
-            // 2. Scrollable Content
-            Expanded(
-              child: SafeArea(
-                top: false,
-                child: RefreshIndicator(
-                  onRefresh: _fetchTransactions,
-                  color: deepForestGreen,
-                  backgroundColor: cardWhite,
-                  child: SingleChildScrollView(
-                    physics: const AlwaysScrollableScrollPhysics(
-                      parent: BouncingScrollPhysics(),
-                    ),
-                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Tombol Kembali ke Beranda
-                        _buildSubHeaderRow(),
-                        const SizedBox(height: 14),
-
-                        // Pesanan Harian Title & Date
-                        _buildPesananHarianRow(),
+        body: SafeArea(
+          top: false,
+          child: RefreshIndicator(
+            onRefresh: _fetchTransactions,
+            color: deepForestGreen,
+            backgroundColor: cardWhite,
+            child: SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(
+                parent: BouncingScrollPhysics(),
+              ),
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Pesanan Harian Title & Date
+                  _buildPesananHarianRow(),
                         const SizedBox(height: 14),
 
                         // Total Omset Card
@@ -772,107 +756,62 @@ class _LogTransaksiPageState extends State<LogTransaksiPage>
                   ),
                 ),
               ),
-            ),
-          ],
-        ),
       ),
     );
   }
 
-  // --- Header ---
-  Widget _buildHeader() {
-    final topPadding = MediaQuery.of(context).padding.top;
-    return Container(
-      decoration: const BoxDecoration(
-        color: cardWhite,
-        border: Border(
-          bottom: BorderSide(color: warmBorder, width: 1),
+  void _handleBackToBeranda() {
+    if (Navigator.canPop(context)) {
+      Navigator.pop(context);
+    } else {
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (context) => BerandaPage(
+            currentKasir: _effectiveKasir,
+            currentShift: _effectiveShift,
+          ),
         ),
-      ),
-      padding: EdgeInsets.only(
-        top: topPadding > 0 ? topPadding + 8 : 12,
-        bottom: 12,
-        left: 18,
-        right: 12,
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          const Text(
-            'Log Transaksi',
-            style: TextStyle(
-              fontFamily: 'serif',
-              fontFamilyFallback: ['Georgia', 'Times New Roman', 'serif'],
-              fontSize: 25,
-              fontWeight: FontWeight.w700,
-              color: deepForestGreen,
-              letterSpacing: -0.3,
-            ),
-          ),
-          HamburgerMenuButton(
-            onTap: () {
-              _scaffoldKey.currentState?.openEndDrawer();
-            },
-          ),
-        ],
-      ),
-    );
+      );
+    }
   }
 
-  // --- Sub Header: Tombol Kembali ke Beranda ---
-  Widget _buildSubHeaderRow() {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: () {
-              if (Navigator.canPop(context)) {
-                Navigator.pop(context);
-              } else {
-                Navigator.pushReplacement(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => BerandaPage(
-                      currentKasir: _effectiveKasir,
-                      currentShift: _effectiveShift,
-                    ),
-                  ),
-                );
-              }
-            },
-            borderRadius: BorderRadius.circular(10),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-              decoration: BoxDecoration(
-                color: cardWhite,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: warmBorder, width: 1),
-              ),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.arrow_back_rounded,
-                    size: 15,
-                    color: deepForestGreen,
-                  ),
-                  SizedBox(width: 6),
-                  Text(
-                    'Kembali ke Beranda',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: deepForestGreen,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+  // --- AppBar Standar dengan Tombol Kembali ---
+  PreferredSizeWidget _buildAppBar() {
+    return AppBar(
+      backgroundColor: cardWhite,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      titleSpacing: 0,
+      leading: IconButton(
+        tooltip: 'Kembali ke Beranda',
+        icon: const Icon(Icons.arrow_back_rounded, color: deepForestGreen),
+        onPressed: _handleBackToBeranda,
+      ),
+      title: const Text(
+        'Log Transaksi',
+        style: TextStyle(
+          fontFamily: 'serif',
+          fontFamilyFallback: ['Georgia', 'Times New Roman', 'serif'],
+          fontSize: 23,
+          fontWeight: FontWeight.w700,
+          color: deepForestGreen,
+          letterSpacing: -0.3,
         ),
+      ),
+      actions: [
+        HamburgerMenuButton(
+          onTap: () {
+            _scaffoldKey.currentState?.openEndDrawer();
+          },
+        ),
+        const SizedBox(width: 6),
       ],
+      bottom: const PreferredSize(
+        preferredSize: Size.fromHeight(1),
+        child: Divider(height: 1, thickness: 1, color: warmBorder),
+      ),
     );
   }
 

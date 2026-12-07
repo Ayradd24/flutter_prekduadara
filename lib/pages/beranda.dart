@@ -7,7 +7,6 @@ import '../services/order_state_service.dart';
 import '../services/secure_storage_service.dart';
 import '../services/session_guard.dart';
 import '../services/settings_service.dart';
-import '../widget/app_bottom_nav_bar.dart';
 import '../widget/app_drawer.dart';
 import 'transaksi.dart';
 import 'log_transaksi.dart';
@@ -463,11 +462,6 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
         backgroundColor: warmCream,
         endDrawer: AppDrawer(
           currentPage: 'beranda',
-          currentKasir: _effectiveKasir,
-          currentShift: _effectiveShift,
-        ),
-        bottomNavigationBar: AppBottomNavBar(
-          currentIndex: 0,
           currentKasir: _effectiveKasir,
           currentShift: _effectiveShift,
         ),

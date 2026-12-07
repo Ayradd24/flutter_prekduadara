@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prekduadara/pages/beranda.dart';
 import 'package:prekduadara/pages/catatan_kas.dart';
 import 'package:prekduadara/services/api_service.dart';
-import 'package:prekduadara/widget/app_bottom_nav_bar.dart';
+import 'package:prekduadara/widget/app_drawer.dart';
 
 void main() {
   group('DrawerExpenseItem', () {
@@ -24,36 +25,48 @@ void main() {
     });
   });
 
-  group('AppBottomNavBar', () {
-    testWidgets('renders 3 tabs (Beranda, Log Transaksi, Catatan Kas)', (
+  group('BerandaPage Header & Drawer Navigation', () {
+    testWidgets('keeps header clean and provides Beranda, Log Transaksi, and Catatan Kas inside drawer', (
       WidgetTester tester,
     ) async {
-      int? tapped;
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(
-            bottomNavigationBar: AppBottomNavBar(
-              currentIndex: 0,
-              currentKasir: 'Budi',
-              currentShift: 'Shift Malam',
-              onTabSelected: (index) => tapped = index,
-            ),
+          home: BerandaPage(
+            currentKasir: 'Budi',
+            currentShift: 'Shift Malam',
+            checkSessionActive: (_, _) async => true,
+            sessionCheckInterval: const Duration(hours: 1),
+            operationalCheckInterval: const Duration(hours: 1),
+            fetchOperationalStatus: ({bool forceRefresh = false}) async =>
+                const OperationalSettingsStatus(autoCloseCashier: false),
           ),
         ),
       );
 
-      expect(find.text('Beranda'), findsOneWidget);
-      expect(find.text('Log Transaksi'), findsOneWidget);
-      expect(find.text('Catatan Kas'), findsOneWidget);
-
-      await tester.tap(find.text('Catatan Kas'));
       await tester.pump();
-      expect(tapped, 2);
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(find.byType(BottomNavigationBar), findsNothing);
+      expect(find.byType(NavigationBar), findsNothing);
+      expect(find.text('Beranda'), findsOneWidget);
+      expect(find.text('Catatan Kas'), findsNothing);
+      expect(find.byType(HamburgerMenuButton), findsOneWidget);
+
+      await tester.tap(find.byType(HamburgerMenuButton));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+
+      expect(find.text('BERANDA'), findsOneWidget);
+      expect(find.text('LOG TRANSAKSI'), findsOneWidget);
+      expect(find.text('CATATAN KAS'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
     });
   });
 
   group('CatatanKasPage', () {
-    testWidgets('displays empty state, creates expense with thousand format, and deletes item', (
+    testWidgets('shows AppBar with back button, creates expense with thousand format, and deletes item', (
       WidgetTester tester,
     ) async {
       final stored = <DrawerExpenseItem>[];
@@ -108,11 +121,13 @@ void main() {
 
       await tester.pumpAndSettle();
 
-      // Empty state & 3 bottom nav tabs present
+      // AppBar dengan judul & tombol Back standar, tanpa BottomNavigationBar
+      expect(find.byType(AppBar), findsOneWidget);
+      expect(find.text('Catatan Kas'), findsOneWidget);
+      expect(find.byIcon(Icons.arrow_back_rounded), findsOneWidget);
+      expect(find.byType(BottomNavigationBar), findsNothing);
       expect(find.text('Belum ada catatan pengeluaran hari ini'), findsOneWidget);
       expect(find.text('Rp 0'), findsOneWidget);
-      expect(find.text('Beranda'), findsOneWidget);
-      expect(find.text('Log Transaksi'), findsOneWidget);
 
       // Input nominal dengan auto-format pemisah ribuan (15000 -> 15.000)
       final fields = find.byType(TextFormField);
