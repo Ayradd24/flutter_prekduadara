@@ -10,6 +10,7 @@ import '../services/settings_service.dart';
 import '../widget/app_drawer.dart';
 import 'transaksi.dart';
 import 'log_transaksi.dart';
+import 'catatan_kas.dart';
 
 // Palette warna konsisten identitas web PrekDuaDara
 const Color warmCream = Color(0xFFF7F5EE);
@@ -1126,90 +1127,131 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
     );
   }
 
+  Future<void> _openMenuShortcut(Widget Function() pageBuilder) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (context) => pageBuilder()),
+    );
+    if (mounted) _fetchOmsetData();
+  }
+
+  Widget _buildMenuShortcutPill({
+    required String label,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: cardWhite,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: warmBorder, width: 1),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: deepForestGreen,
+                ),
+              ),
+              const SizedBox(width: 4),
+              const Icon(
+                Icons.arrow_forward_rounded,
+                size: 13,
+                color: deepForestGreen,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   // --- Menu Section Header ---
   Widget _buildMenuHeader() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Row(
+            const Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.restaurant_menu_rounded,
+                        size: 19,
+                        color: warmTerracotta,
+                      ),
+                      SizedBox(width: 7),
+                      Flexible(
+                        child: Text(
+                          'Menu',
+                          style: TextStyle(
+                            fontFamily: 'serif',
+                            fontFamilyFallback: [
+                              'Georgia',
+                              'Times New Roman',
+                              'serif',
+                            ],
+                            fontSize: 20,
+                            fontWeight: FontWeight.w700,
+                            color: deepForestGreen,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  SizedBox(height: 4),
+                  Text(
+                    'Tap (+) untuk menambahkan cepat ke pesanan',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      color: subTextGrey,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                Icon(
-                  Icons.restaurant_menu_rounded,
-                  size: 19,
-                  color: warmTerracotta,
+                _buildMenuShortcutPill(
+                  label: 'Log Transaksi',
+                  onTap: () => _openMenuShortcut(
+                    () => LogTransaksiPage(
+                      currentKasir: _effectiveKasir,
+                      currentShift: _effectiveShift,
+                    ),
+                  ),
                 ),
-                SizedBox(width: 7),
-                Text(
-                  'Menu',
-                  style: TextStyle(
-                    fontFamily: 'serif',
-                    fontFamilyFallback: ['Georgia', 'Times New Roman', 'serif'],
-                    fontSize: 20,
-                    fontWeight: FontWeight.w700,
-                    color: deepForestGreen,
+                const SizedBox(height: 6),
+                _buildMenuShortcutPill(
+                  label: 'Catatan Kas',
+                  onTap: () => _openMenuShortcut(
+                    () => CatatanKasPage(
+                      currentKasir: _effectiveKasir,
+                      currentShift: _effectiveShift,
+                    ),
                   ),
                 ),
               ],
             ),
-            Material(
-              color: Colors.transparent,
-              child: InkWell(
-                onTap: () async {
-                  await Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => LogTransaksiPage(
-                        currentKasir: _effectiveKasir,
-                        currentShift: _effectiveShift,
-                      ),
-                    ),
-                  );
-                  if (mounted) _fetchOmsetData();
-                },
-                borderRadius: BorderRadius.circular(10),
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: cardWhite,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: warmBorder, width: 1),
-                  ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        'Log Transaksi',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                          color: deepForestGreen,
-                        ),
-                      ),
-                      SizedBox(width: 4),
-                      Icon(
-                        Icons.arrow_forward_rounded,
-                        size: 13,
-                        color: deepForestGreen,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
           ],
-        ),
-        const SizedBox(height: 3),
-        const Text(
-          'Tap (+) untuk menambahkan cepat ke pesanan',
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w500,
-            color: subTextGrey,
-          ),
         ),
         const SizedBox(height: 12),
         // Filter Kategori Dinamis (Semua, Paket Menu, Tambahan, Minuman, dan kategori lain dari web)

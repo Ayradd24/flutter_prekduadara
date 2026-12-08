@@ -26,7 +26,7 @@ void main() {
   });
 
   group('BerandaPage Header & Drawer Navigation', () {
-    testWidgets('keeps header clean and provides Beranda, Log Transaksi, and Catatan Kas inside drawer', (
+    testWidgets('keeps header clean and provides shortcut pills plus drawer navigation', (
       WidgetTester tester,
     ) async {
       await tester.pumpWidget(
@@ -49,7 +49,8 @@ void main() {
       expect(find.byType(BottomNavigationBar), findsNothing);
       expect(find.byType(NavigationBar), findsNothing);
       expect(find.text('Beranda'), findsOneWidget);
-      expect(find.text('Catatan Kas'), findsNothing);
+      expect(find.text('Catatan Kas'), findsOneWidget);
+      expect(find.text('Log Transaksi'), findsOneWidget);
       expect(find.byType(HamburgerMenuButton), findsOneWidget);
 
       await tester.tap(find.byType(HamburgerMenuButton));

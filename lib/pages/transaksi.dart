@@ -1594,34 +1594,28 @@ class _TransaksiPageState extends State<TransaksiPage>
         canPop: false,
         onPopInvokedWithResult: (didPop, result) {
           if (didPop) return;
-          Navigator.pop(context, _isTransactionCompleted);
+          _handleBackToBeranda();
         },
         child: Scaffold(
           key: _scaffoldKey,
           backgroundColor: warmCream,
+          appBar: _buildAppBar(),
           endDrawer: AppDrawer(
             currentPage: 'transaksi',
             currentKasir: widget.currentKasir,
             currentShift: widget.currentShift,
           ),
-          body: Column(
-            children: [
-              // 1. Header Bar (Putih bersih dengan border tipis hangat)
-              _buildHeader(),
-
-              // 2. Scrollable Content
-              Expanded(
-                child: SafeArea(
-                  top: false,
-                  child: SingleChildScrollView(
-                    physics: const BouncingScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Pesanan Baru Title & Tombol Kembali
-                        _buildSubHeaderRow(),
-                        const SizedBox(height: 14),
+          body: SafeArea(
+            top: false,
+            child: SingleChildScrollView(
+              physics: const BouncingScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Badge Pesanan Baru
+                  _buildSubHeaderRow(),
+                  const SizedBox(height: 14),
 
                         // Peringatan jika kasir terkunci karena toko tutup
                         if (_isCashierLocked) ...[
@@ -1737,115 +1731,74 @@ class _TransaksiPageState extends State<TransaksiPage>
                         // Printer Ready Status
                         _buildPrinterStatus(),
                         const SizedBox(height: 20),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  // --- Header ---
-  Widget _buildHeader() {
-    final topPadding = MediaQuery.of(context).padding.top;
-    return Container(
-      decoration: const BoxDecoration(
-        color: cardWhite,
-        border: Border(
-          bottom: BorderSide(color: warmBorder, width: 1),
-        ),
-      ),
-      padding: EdgeInsets.only(
-        top: topPadding > 0 ? topPadding + 8 : 12,
-        bottom: 12,
-        left: 18,
-        right: 12,
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          const Text(
-            'Transaksi',
-            style: TextStyle(
-              fontFamily: 'serif',
-              fontFamilyFallback: ['Georgia', 'Times New Roman', 'serif'],
-              fontSize: 25,
-              fontWeight: FontWeight.w700,
-              color: deepForestGreen,
-              letterSpacing: -0.3,
-            ),
-          ),
-
-          // Hamburger Button Deep Forest Green
-          HamburgerMenuButton(
-            onTap: () {
-              _scaffoldKey.currentState?.openEndDrawer();
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
-  // --- Sub Header: Pesanan Baru & Tombol Kembali ---
-  Widget _buildSubHeaderRow() {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        // Tombol Kembali ke Beranda (Atas Kiri)
-        Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: () {
-              if (Navigator.canPop(context)) {
-                Navigator.pop(context, _isTransactionCompleted);
-              } else {
-                Navigator.pushReplacement(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => BerandaPage(
-                      currentKasir: widget.currentKasir,
-                      currentShift: widget.currentShift,
-                    ),
-                  ),
-                );
-              }
-            },
-            borderRadius: BorderRadius.circular(10),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-              decoration: BoxDecoration(
-                color: cardWhite,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: warmBorder, width: 1),
-              ),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.arrow_back_rounded,
-                    size: 15,
-                    color: deepForestGreen,
-                  ),
-                  SizedBox(width: 6),
-                  Text(
-                    'Kembali ke Beranda',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: deepForestGreen,
-                    ),
-                  ),
                 ],
               ),
             ),
           ),
         ),
+      ),
+    );
+  }
 
+  void _handleBackToBeranda() {
+    if (Navigator.canPop(context)) {
+      Navigator.pop(context, _isTransactionCompleted);
+    } else {
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (context) => BerandaPage(
+            currentKasir: widget.currentKasir,
+            currentShift: widget.currentShift,
+          ),
+        ),
+      );
+    }
+  }
+
+  // --- Header ---
+  PreferredSizeWidget _buildAppBar() {
+    return AppBar(
+      backgroundColor: cardWhite,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      titleSpacing: 0,
+      leading: IconButton(
+        tooltip: 'Kembali ke Beranda',
+        icon: const Icon(Icons.arrow_back_rounded, color: deepForestGreen),
+        onPressed: _handleBackToBeranda,
+      ),
+      title: const Text(
+        'Transaksi',
+        style: TextStyle(
+          fontFamily: 'serif',
+          fontFamilyFallback: ['Georgia', 'Times New Roman', 'serif'],
+          fontSize: 23,
+          fontWeight: FontWeight.w700,
+          color: deepForestGreen,
+          letterSpacing: -0.3,
+        ),
+      ),
+      actions: [
+        HamburgerMenuButton(
+          onTap: () {
+            _scaffoldKey.currentState?.openEndDrawer();
+          },
+        ),
+        const SizedBox(width: 6),
+      ],
+      bottom: const PreferredSize(
+        preferredSize: Size.fromHeight(1),
+        child: Divider(height: 1, thickness: 1, color: warmBorder),
+      ),
+    );
+  }
+
+  // --- Sub Header: Badge Pesanan Baru ---
+  Widget _buildSubHeaderRow() {
+    return Row(
+      children: [
         // PESANAN BARU Badge
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
