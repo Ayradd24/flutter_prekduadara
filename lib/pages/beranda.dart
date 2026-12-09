@@ -106,7 +106,7 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
     return 'Shift Malam';
   }
 
-  // Map of item quantities added
+  // Map jumlah pesanan berbasis ID produk unik (mencegah bentrok jika nama menu mirip)
   final Map<String, int> _itemCounts = {};
 
   // Cek apakah ada pesanan yang sedang dipilih
@@ -118,11 +118,14 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _menuProducts = List<MenuItemData>.from(OrderStateService.menuCatalog);
     _isLoadingProducts = _menuProducts.isEmpty;
-    for (var p in _menuProducts) {
-      _itemCounts[p.name] = OrderStateService.getItemCount(p.name);
+    for (final p in _menuProducts) {
+      final key = OrderStateService.cartKeyForItem(p);
+      _itemCounts[key] = OrderStateService.getItemCountForProduct(p);
     }
-    for (var entry in OrderStateService.itemCounts.entries) {
-      _itemCounts[entry.key] = entry.value;
+    for (final entry in OrderStateService.itemCounts.entries) {
+      if (entry.value > 0 && !_itemCounts.containsKey(entry.key)) {
+        _itemCounts[entry.key] = entry.value;
+      }
     }
     _currentKasir = widget.currentKasir;
     _currentShift = widget.currentShift;
@@ -326,17 +329,20 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
   }
 
   String _formatCurrency(int amount) {
-    return 'Rp ${amount.toString().replaceAllMapped(
+    final isNeg = amount < 0;
+    final formatted = amount.abs().toString().replaceAllMapped(
           RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
           (Match m) => '${m[1]}.',
-        )}';
+        );
+    return isNeg ? '-Rp $formatted' : 'Rp $formatted';
   }
 
   void _applyLoadedProducts(List<MenuItemData> products) {
     _menuProducts = products;
     _itemCounts.clear();
     for (final p in _menuProducts) {
-      _itemCounts[p.name] = OrderStateService.getItemCount(p.name);
+      final key = OrderStateService.cartKeyForItem(p);
+      _itemCounts[key] = OrderStateService.getItemCountForProduct(p);
     }
     for (final entry in OrderStateService.itemCounts.entries) {
       if (entry.value > 0 && !_itemCounts.containsKey(entry.key)) {
@@ -427,28 +433,25 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
     return categories;
   }
 
-  void _addItem(String name, int price) {
+  void _addItem(MenuItemData product) {
     if (_isCashierLocked) return;
-    OrderStateService.addItem(name);
+    final key = OrderStateService.cartKeyForItem(product);
+    OrderStateService.addProduct(product);
     setState(() {
-      _itemCounts[name] = OrderStateService.getItemCount(name);
+      _itemCounts[key] = OrderStateService.getItemCountForProduct(product);
     });
   }
 
-  void _removeItem(String name) {
+  void _removeItem(MenuItemData product) {
     if (_isCashierLocked) return;
-    OrderStateService.removeItem(name);
+    final key = OrderStateService.cartKeyForItem(product);
+    OrderStateService.removeProduct(product);
     setState(() {
-      _itemCounts[name] = OrderStateService.getItemCount(name);
+      _itemCounts[key] = OrderStateService.getItemCountForProduct(product);
     });
   }
 
-  String _formatRupiah(int amount) {
-    return 'Rp ${amount.toString().replaceAllMapped(
-          RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
-          (Match m) => '${m[1]}.',
-        )}';
-  }
+  String _formatRupiah(int amount) => _formatCurrency(amount);
 
   @override
   Widget build(BuildContext context) {
@@ -584,13 +587,7 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
                                   .map((p) => Padding(
                                         padding:
                                             const EdgeInsets.only(bottom: 12),
-                                        child: _buildMenuItemCard(
-                                          title: p.name,
-                                          description: p.description,
-                                          price: p.price,
-                                          imageUrl: p.imageUrl,
-                                          category: p.category,
-                                        ),
+                                        child: _buildMenuItemCard(p),
                                       )),
                           ],
                         ),
@@ -713,31 +710,38 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
               ],
             ),
           ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-            decoration: BoxDecoration(
-              color: warmCream,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: warmBorder),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(
-                  Icons.person_outline_rounded,
-                  size: 15,
-                  color: deepForestGreen,
-                ),
-                const SizedBox(width: 5),
-                Text(
-                  'Kasir: $namaKasir',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
+          const SizedBox(width: 8),
+          Flexible(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: warmCream,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: warmBorder),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.person_outline_rounded,
+                    size: 15,
                     color: deepForestGreen,
                   ),
-                ),
-              ],
+                  const SizedBox(width: 5),
+                  Flexible(
+                    child: Text(
+                      'Kasir: $namaKasir',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: deepForestGreen,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ],
@@ -939,24 +943,31 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Row(
-                children: [
-                  Icon(
-                    Icons.insert_chart_outlined_rounded,
-                    size: 18,
-                    color: deepForestGreen,
-                  ),
-                  SizedBox(width: 7),
-                  Text(
-                    'Omset Shift Saat Ini',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
+              const Expanded(
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.insert_chart_outlined_rounded,
+                      size: 18,
                       color: deepForestGreen,
                     ),
-                  ),
-                ],
+                    SizedBox(width: 7),
+                    Flexible(
+                      child: Text(
+                        'Omset Shift Saat Ini',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: deepForestGreen,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
+              const SizedBox(width: 8),
               Container(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -1052,73 +1063,87 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Padding(
-                    padding: EdgeInsets.only(top: 4),
-                    child: Icon(Icons.circle, size: 7, color: deepForestGreen),
-                  ),
-                  const SizedBox(width: 6),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Tunai: ${_formatCurrency(_tunaiOmset)}',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: deepForestGreen,
-                          fontFeatures: [FontFeature.tabularFigures()],
-                        ),
+              Expanded(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.only(top: 4),
+                      child: Icon(Icons.circle, size: 7, color: deepForestGreen),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Tunai: ${_formatCurrency(_tunaiOmset)}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: deepForestGreen,
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '$_tunaiCount Transaksi',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500,
+                              color: subTextGrey,
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '$_tunaiCount Transaksi',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
-                          color: subTextGrey,
-                          fontFeatures: [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
+                    ),
+                  ],
+                ),
               ),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Padding(
-                    padding: EdgeInsets.only(top: 4),
-                    child: Icon(Icons.circle, size: 7, color: warmTerracotta),
-                  ),
-                  const SizedBox(width: 6),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'QRIS: ${_formatCurrency(_qrisOmset)}',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: warmTerracotta,
-                          fontFeatures: [FontFeature.tabularFigures()],
-                        ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.only(top: 4),
+                      child: Icon(Icons.circle, size: 7, color: warmTerracotta),
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'QRIS: ${_formatCurrency(_qrisOmset)}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: warmTerracotta,
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '$_qrisCount Transaksi',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500,
+                              color: subTextGrey,
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '$_qrisCount Transaksi',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
-                          color: subTextGrey,
-                          fontFeatures: [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
@@ -1309,14 +1334,14 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
   }
 
   // --- Menu Item Card ---
-  Widget _buildMenuItemCard({
-    required String title,
-    required String description,
-    required int price,
-    required String imageUrl,
-    String? category,
-  }) {
-    final count = _itemCounts[title] ?? 0;
+  Widget _buildMenuItemCard(MenuItemData product) {
+    final key = OrderStateService.cartKeyForItem(product);
+    final count = _itemCounts[key] ?? 0;
+    final title = product.name;
+    final description = product.description;
+    final price = product.price;
+    final imageUrl = product.imageUrl;
+    final category = product.category;
 
     return Container(
       decoration: BoxDecoration(
@@ -1349,7 +1374,7 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (category != null && category.trim().isNotEmpty)
+                if (category.trim().isNotEmpty)
                   Builder(
                     builder: (context) {
                       final trimmedCategory = category.trim();
@@ -1434,7 +1459,7 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
               if (count > 0) ...[
                 InkWell(
                   borderRadius: BorderRadius.circular(10),
-                  onTap: _isCashierLocked ? null : () => _removeItem(title),
+                  onTap: _isCashierLocked ? null : () => _removeItem(product),
                   child: Container(
                     width: 32,
                     height: 32,
@@ -1469,7 +1494,7 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
               ],
               InkWell(
                 borderRadius: BorderRadius.circular(10),
-                onTap: _isCashierLocked ? null : () => _addItem(title, price),
+                onTap: _isCashierLocked ? null : () => _addItem(product),
                 child: Container(
                   width: 32,
                   height: 32,
@@ -1533,14 +1558,24 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
       return _buildFoodPlaceholder();
     }
 
-    // 3. Gambar dari server backend (Network)
+    // 3. Gambar dari server backend (Network) dengan validasi URI aman
     final networkUrl = ApiService.resolveImageUrl(trimmed);
+    final parsedUri = Uri.tryParse(networkUrl);
+    if (parsedUri == null ||
+        !(parsedUri.scheme == 'http' || parsedUri.scheme == 'https') ||
+        parsedUri.host.isEmpty) {
+      return _buildFoodPlaceholder();
+    }
 
     return Image.network(
       networkUrl,
       fit: BoxFit.cover,
       cacheWidth: 160,
       cacheHeight: 160,
+      loadingBuilder: (context, child, loadingProgress) {
+        if (loadingProgress == null) return child;
+        return _buildFoodPlaceholder();
+      },
       errorBuilder: (context, error, stackTrace) {
         debugPrint('⚠️ Gagal memuat gambar menu ($networkUrl): $error');
         return _buildFoodPlaceholder();
@@ -1564,9 +1599,9 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
     final totalCount = _itemCounts.values.fold(0, (sum, count) => sum + count);
     final bool hasOrder = totalCount > 0;
     int totalPrice = 0;
-    _itemCounts.forEach((title, count) {
+    _itemCounts.forEach((productKey, count) {
       if (count <= 0) return;
-      final matched = OrderStateService.findMenuItem(title, _menuProducts);
+      final matched = OrderStateService.findMenuItem(productKey, _menuProducts);
       if (matched != null) {
         totalPrice += count * matched.price;
       }
@@ -1627,11 +1662,18 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
             return;
           }
 
+          final selectedCountsById = <String, int>{};
+          _itemCounts.forEach((key, qty) {
+            if (qty > 0) {
+              selectedCountsById[key] = qty;
+            }
+          });
+
           final result = await Navigator.push<bool>(
             context,
             MaterialPageRoute(
               builder: (context) => TransaksiPage(
-                initialItemCounts: Map<String, int>.from(_itemCounts),
+                initialItemCounts: selectedCountsById,
                 initialMenuItems: List<MenuItemData>.from(_menuProducts),
                 currentKasir: _effectiveKasir,
                 currentShift: _effectiveShift,
@@ -1653,10 +1695,12 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
                   OrderStateService.menuCatalog,
                 );
                 _itemCounts.clear();
-                for (var p in _menuProducts) {
-                  _itemCounts[p.name] = OrderStateService.getItemCount(p.name);
+                for (final p in _menuProducts) {
+                  final key = OrderStateService.cartKeyForItem(p);
+                  _itemCounts[key] =
+                      OrderStateService.getItemCountForProduct(p);
                 }
-                for (var entry in OrderStateService.itemCounts.entries) {
+                for (final entry in OrderStateService.itemCounts.entries) {
                   if (entry.value > 0 && !_itemCounts.containsKey(entry.key)) {
                     _itemCounts[entry.key] = entry.value;
                   }
@@ -1684,60 +1728,71 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(
-                    isLocked
-                        ? Icons.lock_outline_rounded
-                        : Icons.receipt_long_rounded,
-                    color: warmCream,
-                    size: 20,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      isLocked
-                          ? 'KASIR TERKUNCI — TOKO TUTUP'
-                          : 'KONFIRMASI & BAYAR',
-                      style: const TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w800,
-                        color: warmCream,
-                        letterSpacing: 0.6,
-                      ),
+            Expanded(
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(10),
                     ),
-                    if (isLocked)
-                      Text(
-                        _operationalStatus.reopenInfoText(now: _currentTime),
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: warmCream.withValues(alpha: 0.88),
+                    child: Icon(
+                      isLocked
+                          ? Icons.lock_outline_rounded
+                          : Icons.receipt_long_rounded,
+                      color: warmCream,
+                      size: 20,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          isLocked
+                              ? 'KASIR TERKUNCI — TOKO TUTUP'
+                              : 'KONFIRMASI & BAYAR',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w800,
+                            color: warmCream,
+                            letterSpacing: 0.6,
+                          ),
                         ),
-                      )
-                    else if (hasOrder)
-                      Text(
-                        '$totalCount Item • ${_formatRupiah(totalPrice)}',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: warmCream.withValues(alpha: 0.85),
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                  ],
-                ),
-              ],
+                        if (isLocked)
+                          Text(
+                            _operationalStatus.reopenInfoText(now: _currentTime),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: warmCream.withValues(alpha: 0.88),
+                            ),
+                          )
+                        else if (hasOrder)
+                          Text(
+                            '$totalCount Item • ${_formatRupiah(totalPrice)}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: warmCream.withValues(alpha: 0.85),
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
+            const SizedBox(width: 8),
             Icon(
               isLocked
                   ? Icons.block_rounded

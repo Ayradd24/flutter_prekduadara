@@ -11,20 +11,39 @@ part 'app_database.g.dart';
 // Tabel Produk Kasir PrekDuaDara
 class Products extends Table {
   IntColumn get id => integer().autoIncrement()();
+  IntColumn get serverId => integer().nullable()();
   TextColumn get name => text()();
   IntColumn get price => integer()();
   TextColumn get category => text()();
+  TextColumn get description => text().nullable()();
+  TextColumn get imageUrl => text().nullable()();
 }
 
 @DriftDatabase(tables: [Products])
 class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(_openConnection());
 
+  AppDatabase.forTesting(super.e);
+
   static AppDatabase? _instance;
   static AppDatabase get instance => _instance ??= AppDatabase();
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+        onCreate: (Migrator m) async {
+          await m.createAll();
+        },
+        onUpgrade: (Migrator m, int from, int to) async {
+          if (from < 2) {
+            await m.addColumn(products, products.serverId);
+            await m.addColumn(products, products.description);
+            await m.addColumn(products, products.imageUrl);
+          }
+        },
+      );
 
   // Query Tambah Produk
   Future<int> addProduct(ProductsCompanion entry) =>
@@ -45,9 +64,20 @@ class AppDatabase extends _$AppDatabase {
             items
                 .map(
                   (item) => ProductsCompanion(
+                    serverId: Value(int.tryParse(item.id.trim())),
                     name: Value(item.name),
                     price: Value(item.price),
                     category: Value(item.category),
+                    description: Value(
+                      item.description.trim().isNotEmpty
+                          ? item.description.trim()
+                          : null,
+                    ),
+                    imageUrl: Value(
+                      item.imageUrl.trim().isNotEmpty
+                          ? item.imageUrl.trim()
+                          : null,
+                    ),
                   ),
                 )
                 .toList(),
@@ -59,17 +89,19 @@ class AppDatabase extends _$AppDatabase {
 
   Future<List<MenuItemData>> getCachedMenuItems() async {
     final rows = await getAllProducts();
-    return rows
-        .map(
-          (p) => MenuItemData(
-            id: p.id.toString(),
-            title: p.name,
-            category: p.category,
-            price: p.price,
-            imageUrl: OrderStateService.inferFallbackImageForName(p.name),
-          ),
-        )
-        .toList();
+    return rows.map((p) {
+      final cachedImage = p.imageUrl?.trim() ?? '';
+      return MenuItemData(
+        id: (p.serverId ?? p.id).toString(),
+        title: p.name,
+        category: p.category,
+        price: p.price,
+        description: p.description?.trim() ?? '',
+        imageUrl: cachedImage.isNotEmpty
+            ? cachedImage
+            : OrderStateService.inferFallbackImageForName(p.name),
+      );
+    }).toList();
   }
 
   // Tidak ada seeding menu hardcode; daftar menu disinkronkan penuh dari backend MariaDB.

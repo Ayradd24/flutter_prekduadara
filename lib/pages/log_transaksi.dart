@@ -915,12 +915,15 @@ class _LogTransaksiPageState extends State<LogTransaksiPage>
           ],
         ),
         const SizedBox(height: 10),
-        Row(
-          children: [
-            _buildPeriodTab('Saat Ini', Icons.access_time_rounded, _shiftCount),
-            const SizedBox(width: 8),
-            _buildPeriodTab('Hari Ini', Icons.calendar_today_rounded, _todayCount),
-          ],
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              _buildPeriodTab('Saat Ini', Icons.access_time_rounded, _shiftCount),
+              const SizedBox(width: 8),
+              _buildPeriodTab('Hari Ini', Icons.calendar_today_rounded, _todayCount),
+            ],
+          ),
         ),
       ],
     );
@@ -942,24 +945,31 @@ class _LogTransaksiPageState extends State<LogTransaksiPage>
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                children: [
-                  const Icon(
-                    Icons.insert_chart_outlined_rounded,
-                    size: 18,
-                    color: deepForestGreen,
-                  ),
-                  const SizedBox(width: 7),
-                  Text(
-                    _periodFilter == 'Saat Ini' ? 'Omset Shift Saat Ini' : 'Total Omset Hari Ini',
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
+              Expanded(
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.insert_chart_outlined_rounded,
+                      size: 18,
                       color: deepForestGreen,
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 7),
+                    Flexible(
+                      child: Text(
+                        _periodFilter == 'Saat Ini' ? 'Omset Shift Saat Ini' : 'Total Omset Hari Ini',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: deepForestGreen,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
+              const SizedBox(width: 8),
               Container(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -1053,73 +1063,87 @@ class _LogTransaksiPageState extends State<LogTransaksiPage>
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Padding(
-                    padding: EdgeInsets.only(top: 4),
-                    child: Icon(Icons.circle, size: 7, color: deepForestGreen),
-                  ),
-                  const SizedBox(width: 6),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Tunai: ${_formatCurrency(_tunaiOmset)}',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: deepForestGreen,
-                          fontFeatures: [FontFeature.tabularFigures()],
-                        ),
+              Expanded(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.only(top: 4),
+                      child: Icon(Icons.circle, size: 7, color: deepForestGreen),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Tunai: ${_formatCurrency(_tunaiOmset)}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: deepForestGreen,
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '$_tunaiCount Transaksi',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500,
+                              color: subTextGrey,
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '$_tunaiCount Transaksi',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
-                          color: subTextGrey,
-                          fontFeatures: [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
+                    ),
+                  ],
+                ),
               ),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Padding(
-                    padding: EdgeInsets.only(top: 4),
-                    child: Icon(Icons.circle, size: 7, color: warmTerracotta),
-                  ),
-                  const SizedBox(width: 6),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'QRIS: ${_formatCurrency(_qrisOmset)}',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: warmTerracotta,
-                          fontFeatures: [FontFeature.tabularFigures()],
-                        ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.only(top: 4),
+                      child: Icon(Icons.circle, size: 7, color: warmTerracotta),
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'QRIS: ${_formatCurrency(_qrisOmset)}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: warmTerracotta,
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '$_qrisCount Transaksi',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500,
+                              color: subTextGrey,
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '$_qrisCount Transaksi',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
-                          color: subTextGrey,
-                          fontFeatures: [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
@@ -1189,24 +1213,31 @@ class _LogTransaksiPageState extends State<LogTransaksiPage>
   }) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: isBold ? 12.5 : 12,
-            fontWeight: isBold ? FontWeight.w700 : FontWeight.w500,
-            color: isBold ? deepForestGreen : subTextGrey,
+        Expanded(
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: isBold ? 12.5 : 12,
+              fontWeight: isBold ? FontWeight.w700 : FontWeight.w500,
+              color: isBold ? deepForestGreen : subTextGrey,
+            ),
           ),
         ),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: isBold ? 13 : 12,
-            fontWeight: isBold ? FontWeight.w800 : FontWeight.w600,
-            color: highlightValue
-                ? deepForestGreen
-                : (isBold ? textDark : const Color(0xFF44403C)),
-            fontFeatures: const [FontFeature.tabularFigures()],
+        const SizedBox(width: 8),
+        Flexible(
+          child: Text(
+            value,
+            textAlign: TextAlign.right,
+            style: TextStyle(
+              fontSize: isBold ? 13 : 12,
+              fontWeight: isBold ? FontWeight.w800 : FontWeight.w600,
+              color: highlightValue
+                  ? deepForestGreen
+                  : (isBold ? textDark : const Color(0xFF44403C)),
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
           ),
         ),
       ],
@@ -1544,6 +1575,7 @@ class _LogTransaksiPageState extends State<LogTransaksiPage>
                                 ],
                               ),
                             ),
+                            const SizedBox(width: 8),
                             Text(
                               _formatCurrency(detail.price * detail.quantity),
                               style: const TextStyle(
@@ -1704,28 +1736,37 @@ class _LogTransaksiPageState extends State<LogTransaksiPage>
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text(
-                'VALIDASI AKHIR SHIFT',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                  color: deepForestGreen,
-                  letterSpacing: 0.6,
+              const Expanded(
+                child: Text(
+                  'VALIDASI AKHIR SHIFT',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: deepForestGreen,
+                    letterSpacing: 0.6,
+                  ),
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                decoration: BoxDecoration(
-                  color: warmCream,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: warmBorder),
-                ),
-                child: Text(
-                  'Kasir: $_namaKasir',
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                    color: deepForestGreen,
+              const SizedBox(width: 8),
+              Flexible(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: warmCream,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: warmBorder),
+                  ),
+                  child: Text(
+                    'Kasir: $_namaKasir',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: deepForestGreen,
+                    ),
                   ),
                 ),
               ),

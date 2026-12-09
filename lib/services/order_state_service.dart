@@ -23,6 +23,17 @@ class MenuItemData {
   });
 
   String get name => title;
+  String get image => imageUrl;
+
+  Map<String, dynamic> toCartItemMap({required int qty}) => {
+        'id': id,
+        'name': name,
+        'price': price,
+        'qty': qty,
+        'image': imageUrl,
+        'category': category,
+        'description': description,
+      };
 }
 
 /// Service singleton untuk menyimpan state keranjang / pesanan aktif
@@ -34,10 +45,10 @@ class OrderStateService {
 
   static List<MenuItemData> _menuCatalog = [];
 
-  /// Jumlah pesanan per menu (misal: {'Ayam Geprek Bakar + Es Teh': 2})
+  /// Jumlah pesanan per ID produk (misal: {'12': 2})
   static final Map<String, int> _itemCounts = {};
 
-  /// Pilihan sambal per porsi untuk tiap menu (misal: {'Ayam Geprek Bakar + Es Teh': ['Sambal Bawang', 'Sambal Matah']})
+  /// Pilihan sambal per porsi untuk tiap ID produk (misal: {'12': ['Sambal Bawang', 'Sambal Matah']})
   static final Map<String, List<String?>> _sambalChoices = {};
 
   /// Tipe pesanan aktif: 'dine_in' atau 'takeaway'
@@ -48,8 +59,44 @@ class OrderStateService {
 
   static List<MenuItemData> get menuCatalog => List.unmodifiable(_menuCatalog);
 
+  /// Key kanonik keranjang untuk sebuah produk: prioritaskan ID produk unik, fallback ke judul.
+  static String cartKeyForItem(MenuItemData item) {
+    final trimmedId = item.id.trim();
+    if (trimmedId.isNotEmpty) return trimmedId;
+    return item.title.trim();
+  }
+
   static void setMenuCatalog(List<MenuItemData> items) {
     _menuCatalog = List<MenuItemData>.from(items);
+    _migrateLegacyTitleKeys(_menuCatalog);
+  }
+
+  /// Migrasikan key berbasis judul (legacy) ke ID produk unik bila judul cocok secara tunggal.
+  static void _migrateLegacyTitleKeys(List<MenuItemData> catalog) {
+    if (_itemCounts.isEmpty && _sambalChoices.isEmpty) return;
+
+    final Map<String, List<MenuItemData>> byNormalizedTitle = {};
+    for (final item in catalog) {
+      final norm = item.title.trim().toLowerCase();
+      if (norm.isNotEmpty) {
+        byNormalizedTitle.putIfAbsent(norm, () => []).add(item);
+      }
+    }
+
+    for (final oldKey in _itemCounts.keys.toList()) {
+      final matches = byNormalizedTitle[oldKey.trim().toLowerCase()];
+      if (matches == null || matches.length != 1) continue;
+      final canonicalKey = cartKeyForItem(matches.first);
+      if (canonicalKey == oldKey) continue;
+      final oldCount = _itemCounts.remove(oldKey);
+      if (oldCount != null && oldCount > 0 && !_itemCounts.containsKey(canonicalKey)) {
+        _itemCounts[canonicalKey] = oldCount;
+      }
+      final oldSambal = _sambalChoices.remove(oldKey);
+      if (oldSambal != null && !_sambalChoices.containsKey(canonicalKey)) {
+        _sambalChoices[canonicalKey] = oldSambal;
+      }
+    }
   }
 
   static void resetMenuCatalog() {
@@ -160,26 +207,52 @@ class OrderStateService {
     return mapped;
   }
 
-  /// Cari menu pada katalog berdasarkan judul persis, lalu fallback ke pencocokan case-insensitive.
+  /// Cari menu pada katalog berdasarkan ID produk terlebih dulu,
+  /// lalu fallback ke judul persis dan pencocokan judul case-insensitive.
   static MenuItemData? findMenuItem(
-    String title, [
+    String idOrTitle, [
     List<MenuItemData>? customCatalog,
   ]) {
+    final trimmedTarget = idOrTitle.trim();
+    if (trimmedTarget.isEmpty) return null;
+
     final candidates = <MenuItemData>[
       ...?customCatalog,
       ..._menuCatalog,
     ];
 
     for (final item in candidates) {
-      if (item.title == title) return item;
+      if (item.id.trim().isNotEmpty && item.id.trim() == trimmedTarget) {
+        return item;
+      }
     }
 
-    final normalizedTarget = title.trim().toLowerCase();
+    for (final item in candidates) {
+      if (item.title == idOrTitle) return item;
+    }
+
+    final normalizedTarget = trimmedTarget.toLowerCase();
     for (final item in candidates) {
       if (item.title.trim().toLowerCase() == normalizedTarget) return item;
     }
 
     return null;
+  }
+
+  /// Resolusi key kanonik keranjang (ID produk) dari key atau judul menu.
+  static String resolveCartKey(
+    String idOrTitle, [
+    List<MenuItemData>? customCatalog,
+  ]) {
+    final trimmed = idOrTitle.trim();
+    if (trimmed.isEmpty) return idOrTitle;
+
+    final matched = findMenuItem(trimmed, customCatalog);
+    if (matched != null) {
+      return cartKeyForItem(matched);
+    }
+
+    return trimmed;
   }
 
   static Map<String, int> get itemCounts => Map.unmodifiable(_itemCounts);
@@ -194,45 +267,90 @@ class OrderStateService {
     _notes = value;
   }
 
-  static int getItemCount(String name) => _itemCounts[name] ?? 0;
+  static int getItemCount(String idOrName) {
+    final direct = _itemCounts[idOrName];
+    if (direct != null) return direct;
+    final resolved = resolveCartKey(idOrName);
+    return _itemCounts[resolved] ?? 0;
+  }
 
-  static void setItemCount(String name, int count) {
+  static int getItemCountForProduct(MenuItemData item) {
+    final key = cartKeyForItem(item);
+    return _itemCounts[key] ?? 0;
+  }
+
+  static void setItemCount(String idOrName, int count) {
+    final key = resolveCartKey(idOrName);
+    if (key != idOrName) {
+      _itemCounts.remove(idOrName);
+    }
     if (count <= 0) {
-      _itemCounts.remove(name);
-      _sambalChoices.remove(name);
+      _itemCounts.remove(key);
+      _sambalChoices.remove(key);
     } else {
-      _itemCounts[name] = count;
-      final currentList = _sambalChoices[name];
+      _itemCounts[key] = count;
+      final currentList = _sambalChoices[key];
       if (currentList != null && currentList.length > count) {
-        _sambalChoices[name] = currentList.sublist(0, count);
+        _sambalChoices[key] = currentList.sublist(0, count);
       }
     }
   }
 
-  static void addItem(String name) {
-    _itemCounts[name] = (_itemCounts[name] ?? 0) + 1;
+  static void addItem(String idOrName) {
+    final key = resolveCartKey(idOrName);
+    _itemCounts[key] = (_itemCounts[key] ?? 0) + 1;
   }
 
-  static void removeItem(String name) {
-    final current = _itemCounts[name] ?? 0;
+  static void addProduct(MenuItemData item) {
+    final key = cartKeyForItem(item);
+    _itemCounts[key] = (_itemCounts[key] ?? 0) + 1;
+  }
+
+  static void removeItem(String idOrName) {
+    final key = resolveCartKey(idOrName);
+    final current = _itemCounts[key] ?? 0;
     if (current > 1) {
-      _itemCounts[name] = current - 1;
-      final currentList = _sambalChoices[name];
+      _itemCounts[key] = current - 1;
+      final currentList = _sambalChoices[key];
       if (currentList != null && currentList.length > current - 1) {
-        _sambalChoices[name] = currentList.sublist(0, current - 1);
+        _sambalChoices[key] = currentList.sublist(0, current - 1);
       }
     } else {
-      _itemCounts.remove(name);
-      _sambalChoices.remove(name);
+      _itemCounts.remove(key);
+      _sambalChoices.remove(key);
     }
   }
 
-  static void setSambalChoices(String name, List<String?> choices) {
-    _sambalChoices[name] = List<String?>.from(choices);
+  static void removeProduct(MenuItemData item) {
+    final key = cartKeyForItem(item);
+    final current = _itemCounts[key] ?? 0;
+    if (current > 1) {
+      _itemCounts[key] = current - 1;
+      final currentList = _sambalChoices[key];
+      if (currentList != null && currentList.length > current - 1) {
+        _sambalChoices[key] = currentList.sublist(0, current - 1);
+      }
+    } else {
+      _itemCounts.remove(key);
+      _sambalChoices.remove(key);
+    }
   }
 
-  static List<String?>? getSambalChoices(String name) {
-    final list = _sambalChoices[name];
+  static void setSambalChoices(String idOrName, List<String?> choices) {
+    final key = resolveCartKey(idOrName);
+    if (key != idOrName) {
+      _sambalChoices.remove(idOrName);
+    }
+    _sambalChoices[key] = List<String?>.from(choices);
+  }
+
+  static List<String?>? getSambalChoices(String idOrName) {
+    final direct = _sambalChoices[idOrName];
+    if (direct != null) {
+      return List<String?>.from(direct);
+    }
+    final resolved = resolveCartKey(idOrName);
+    final list = _sambalChoices[resolved];
     if (list != null) {
       return List<String?>.from(list);
     }

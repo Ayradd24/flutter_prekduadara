@@ -209,14 +209,17 @@ class ReceiptService {
             ),
           ),
           const SizedBox(width: 8),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: isBold ? 13 : 12,
-              fontWeight: isBold ? FontWeight.w900 : FontWeight.w700,
-              color: highlight
-                  ? primaryGreen
-                  : (isBold ? textDark : const Color(0xFF374151)),
+          Flexible(
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
+              style: TextStyle(
+                fontSize: isBold ? 13 : 12,
+                fontWeight: isBold ? FontWeight.w900 : FontWeight.w700,
+                color: highlight
+                    ? primaryGreen
+                    : (isBold ? textDark : const Color(0xFF374151)),
+              ),
             ),
           ),
         ],
@@ -285,6 +288,7 @@ class ReceiptService {
             const SizedBox(height: 6),
             Text(
               'Struk ${data.receiptId} • ${data.date != null && data.date!.isNotEmpty ? '${data.date} ' : ''}${data.time}',
+              textAlign: TextAlign.center,
               style: const TextStyle(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w600,
@@ -293,6 +297,7 @@ class ReceiptService {
             ),
             Text(
               data.cashier.startsWith('Kasir:') ? data.cashier : 'Kasir: ${data.cashier}',
+              textAlign: TextAlign.center,
               style: const TextStyle(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w600,

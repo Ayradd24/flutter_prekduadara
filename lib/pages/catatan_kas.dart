@@ -510,24 +510,31 @@ class _CatatanKasPageState extends State<CatatanKasPage>
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Row(
-                children: [
-                  Icon(
-                    Icons.account_balance_wallet_outlined,
-                    size: 18,
-                    color: _warmTerracotta,
-                  ),
-                  SizedBox(width: 7),
-                  Text(
-                    'Pengeluaran Laci Hari Ini',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: _deepForestGreen,
+              const Expanded(
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.account_balance_wallet_outlined,
+                      size: 18,
+                      color: _warmTerracotta,
                     ),
-                  ),
-                ],
+                    SizedBox(width: 7),
+                    Flexible(
+                      child: Text(
+                        'Pengeluaran Laci Hari Ini',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: _deepForestGreen,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
+              const SizedBox(width: 8),
               Container(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -565,50 +572,63 @@ class _CatatanKasPageState extends State<CatatanKasPage>
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                children: [
-                  const Icon(
-                    Icons.receipt_long_outlined,
-                    size: 15,
-                    color: _warmTerracotta,
-                  ),
-                  const SizedBox(width: 5),
-                  Text(
-                    '${_items.length} Catatan Hari Ini',
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: _subTextGrey,
-                      fontFeatures: [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ],
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                decoration: BoxDecoration(
-                  color: _warmCream,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: _warmBorder),
-                ),
+              Expanded(
                 child: Row(
-                  mainAxisSize: MainAxisSize.min,
                   children: [
                     const Icon(
-                      Icons.person_outline_rounded,
-                      size: 14,
-                      color: _deepForestGreen,
+                      Icons.receipt_long_outlined,
+                      size: 15,
+                      color: _warmTerracotta,
                     ),
-                    const SizedBox(width: 4),
-                    Text(
-                      'Kasir: $_namaKasir',
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
-                        color: _deepForestGreen,
+                    const SizedBox(width: 5),
+                    Flexible(
+                      child: Text(
+                        '${_items.length} Catatan Hari Ini',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: _subTextGrey,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
                       ),
                     ),
                   ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: _warmCream,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: _warmBorder),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.person_outline_rounded,
+                        size: 14,
+                        color: _deepForestGreen,
+                      ),
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          'Kasir: $_namaKasir',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: _deepForestGreen,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -888,16 +908,21 @@ class _CatatanKasPageState extends State<CatatanKasPage>
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        const Text(
-          'Riwayat Catatan Hari Ini',
-          style: TextStyle(
-            fontFamily: 'serif',
-            fontFamilyFallback: ['Georgia', 'Times New Roman', 'serif'],
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            color: _deepForestGreen,
+        const Expanded(
+          child: Text(
+            'Riwayat Catatan Hari Ini',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontFamily: 'serif',
+              fontFamilyFallback: ['Georgia', 'Times New Roman', 'serif'],
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: _deepForestGreen,
+            ),
           ),
         ),
+        const SizedBox(width: 8),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
           decoration: BoxDecoration(
