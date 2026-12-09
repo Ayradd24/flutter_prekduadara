@@ -13,9 +13,9 @@ class NotificationService {
   static const String _channelDescription =
       'Notifikasi sistem saat transaksi pembayaran PrekDuaDara berhasil';
 
-  static const String androidSmallIcon = 'ic_stat_prekduadara';
-  static const String androidLargeIcon = 'ic_notification_large';
-  static const Color androidAccentColor = Color(0xFF153B2B);
+  static const String androidSmallIcon = '@drawable/ic_notification';
+  static const String androidLargeIcon = '@mipmap/ic_launcher';
+  static const Color androidAccentColor = Color(0xFF1B4D38);
 
   static bool _isInitialized = false;
 

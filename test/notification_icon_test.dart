@@ -10,27 +10,31 @@ void main() {
   AndroidFlutterLocalNotificationsPlugin.registerWith();
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('Android notification icon drawables and keep.xml exist', () {
-    final expectedFiles = [
-      'android/app/src/main/res/drawable-mdpi/ic_stat_prekduadara.png',
-      'android/app/src/main/res/drawable-hdpi/ic_stat_prekduadara.png',
-      'android/app/src/main/res/drawable-xhdpi/ic_stat_prekduadara.png',
-      'android/app/src/main/res/drawable-xxhdpi/ic_stat_prekduadara.png',
-      'android/app/src/main/res/drawable-xxxhdpi/ic_stat_prekduadara.png',
-      'android/app/src/main/res/drawable-nodpi/ic_notification_large.png',
-      'android/app/src/main/res/raw/keep.xml',
-    ];
+  test('Android vector notification icon drawable and keep.xml exist', () {
+    final vectorIconFile =
+        File('android/app/src/main/res/drawable/ic_notification.xml');
+    expect(
+      vectorIconFile.existsSync(),
+      isTrue,
+      reason: 'Missing Android vector notification icon: ic_notification.xml',
+    );
+    final vectorXml = vectorIconFile.readAsStringSync();
+    expect(vectorXml, contains('android:width="24dp"'));
+    expect(vectorXml, contains('android:height="24dp"'));
+    expect(vectorXml, contains('#FFFFFF'));
 
-    for (final relativePath in expectedFiles) {
-      expect(
-        File(relativePath).existsSync(),
-        isTrue,
-        reason: 'Missing Android notification resource: $relativePath',
-      );
-    }
+    final keepFile = File('android/app/src/main/res/raw/keep.xml');
+    expect(keepFile.existsSync(), isTrue);
+    expect(keepFile.readAsStringSync(), contains('@drawable/ic_notification'));
+
+    expect(
+      File('android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png')
+          .existsSync(),
+      isTrue,
+    );
   });
 
-  test('NotificationService sends monochrome smallIcon and full-color largeIcon',
+  test('NotificationService sends white vector smallIcon and launcher largeIcon',
       () async {
     const channel = MethodChannel('dexterous.com/flutter/local_notifications');
     final List<MethodCall> calls = [];
@@ -60,7 +64,7 @@ void main() {
       final initArgs = Map<String, dynamic>.from(initCall.arguments as Map);
       expect(
         initArgs['defaultIcon'],
-        equals(NotificationService.androidSmallIcon),
+        equals('@drawable/ic_notification'),
       );
 
       final showCall = calls.firstWhere((c) => c.method == 'show');
@@ -71,11 +75,11 @@ void main() {
 
       expect(
         platformSpecifics['icon'],
-        equals(NotificationService.androidSmallIcon),
+        equals('@drawable/ic_notification'),
       );
       expect(
         platformSpecifics['largeIcon'],
-        equals(NotificationService.androidLargeIcon),
+        equals('@mipmap/ic_launcher'),
       );
       expect(platformSpecifics['largeIconBitmapSource'], isNotNull);
     } finally {
