@@ -7,20 +7,20 @@ import 'secure_storage_service.dart';
 class ApiService {
   static const String _configuredApiUrl = String.fromEnvironment(
     'API_URL',
-    defaultValue: 'https://geprek.vieguard.web.id/api',
+    defaultValue: 'https://prekduadara.ayradtermux.my.id/api',
   );
 
   static String _normalizeApiBaseUrl(String rawUrl) {
     final trimmed = rawUrl.trim().replaceAll(RegExp(r'/+$'), '');
     if (trimmed.isEmpty) return '';
-    return trimmed.endsWith('/api') ? trimmed : '$trimmed/api';
+    return trimmed.toLowerCase().endsWith('/api') ? trimmed : '$trimmed/api';
   }
 
   static List<String> _buildStaticCandidates() {
     final configured = _normalizeApiBaseUrl(_configuredApiUrl);
     return <String>{
       if (configured.isNotEmpty) configured,
-      'https://geprek.vieguard.web.id/api',
+      'https://prekduadara.ayradtermux.my.id/api',
       'http://127.0.0.1:5000/api',
       'http://192.168.100.53:5000/api',
       'http://10.0.2.2:5000/api',
@@ -49,9 +49,13 @@ class ApiService {
       return url;
     }
     final base = activeBaseUrl ?? baseUrl;
-    final origin = base.replaceAll(RegExp(r'/api/?$'), '');
-    final cleanPath = url.startsWith('/') ? url : '/$url';
-    return '$origin$cleanPath';
+    final origin = base
+        .trim()
+        .replaceAll(RegExp(r'/+$'), '')
+        .replaceAll(RegExp(r'/api/?$', caseSensitive: false), '')
+        .replaceAll(RegExp(r'/+$'), '');
+    final cleanPath = url.replaceFirst(RegExp(r'^/+'), '');
+    return '$origin/$cleanPath';
   }
 
   /// Cek apakah sebuah kandidat base URL merespons valid pada endpoint publik /products

@@ -19,6 +19,14 @@ void main() {
     );
   });
 
+  test('ApiService defaults to production URL and avoids double slashes', () {
+    expect(ApiService.baseUrl, equals('https://prekduadara.ayradtermux.my.id/api'));
+    expect(
+      ApiService.resolveImageUrl('//uploads/products/menu.jpg', 'https://prekduadara.ayradtermux.my.id/api/'),
+      equals('https://prekduadara.ayradtermux.my.id/uploads/products/menu.jpg'),
+    );
+  });
+
   test('OrderStateService maps web-added API product fields accurately', () {
     final mapped = OrderStateService.mapApiProductToMenuItem({
       'id': 12,
@@ -27,7 +35,7 @@ void main() {
       'price': '8000.00',
       'category': 'Minuman',
       'image_url': '/uploads/products/es_jeruk.jpg',
-    }, activeBaseUrl: 'https://geprek.vieguard.web.id/api');
+    }, activeBaseUrl: 'https://prekduadara.ayradtermux.my.id/api');
 
     expect(mapped.id, equals('12'));
     expect(mapped.title, equals('Es Jeruk Peras'));
@@ -36,7 +44,7 @@ void main() {
     expect(mapped.category, equals('Minuman'));
     expect(
       mapped.imageUrl,
-      equals('https://geprek.vieguard.web.id/uploads/products/es_jeruk.jpg'),
+      equals('https://prekduadara.ayradtermux.my.id/uploads/products/es_jeruk.jpg'),
     );
   });
 

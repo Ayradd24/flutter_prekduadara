@@ -121,7 +121,7 @@ jobs:
 
       - name: Build Production APK & AAB
         env:
-          API_URL: ${{ vars.API_URL || 'https://geprek.vieguard.web.id/api' }}
+          API_URL: ${{ vars.API_URL || 'https://prekduadara.ayradtermux.my.id/api' }}
           APP_VER: ${{ needs.verify.outputs.version }}
           BUILD_NUM: ${{ needs.verify.outputs.build_number }}
         run: |
@@ -189,7 +189,7 @@ jobs:
           body: |
             Build production otomatis PrekDuaDara POS Mobile.
             - **Versi**: `v${{ needs.verify.outputs.version }}` (Build `${{ needs.verify.outputs.build_number }}`)
-            - **Backend API**: `${{ vars.API_URL || 'https://geprek.vieguard.web.id/api' }}`
+            - **Backend API**: `${{ vars.API_URL || 'https://prekduadara.ayradtermux.my.id/api' }}`
             - **Signing**: `${{ steps.signing.outputs.mode }}`
           files: |
             build/release-outputs/*.apk

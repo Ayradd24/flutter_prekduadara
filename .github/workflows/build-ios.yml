@@ -47,7 +47,7 @@ jobs:
 
       - name: Build iOS (no codesign)
         env:
-          API_URL: ${{ vars.API_URL || 'https://geprek.vieguard.web.id/api' }}
+          API_URL: ${{ vars.API_URL || 'https://prekduadara.ayradtermux.my.id/api' }}
           APP_VER: ${{ steps.meta.outputs.version }}
           BUILD_NUM: ${{ steps.meta.outputs.build_number }}
         run: |
